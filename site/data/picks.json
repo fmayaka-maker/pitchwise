@@ -1,0 +1,386 @@
+{
+ "updatedAt": "2026-12-08T12:31:17.814Z",
+ "source": "demo",
+ "error": null,
+ "pickOfTheDay": {
+  "fixtureId": 74166056,
+  "league": "Champions League",
+  "kickoff": "2026-12-08T20:00:00Z",
+  "home": "AS Roma",
+  "away": "Sporting CP",
+  "probs": {
+   "home": 62.9,
+   "draw": 19.8,
+   "away": 17.3
+  },
+  "outcome": "home",
+  "tip": "AS Roma to win",
+  "probability": 62.9,
+  "fairOdds": 1.59,
+  "bookOdds": null,
+  "odds": 1.59,
+  "value": null,
+  "doubleChance": {
+   "tip": "AS Roma or draw",
+   "probability": 82.7,
+   "fairOdds": 1.21
+  }
+ },
+ "picks": [
+  {
+   "fixtureId": 74166052,
+   "league": "Champions League",
+   "kickoff": "2026-12-08T17:45:00Z",
+   "home": "Villarreal",
+   "away": "Sabah",
+   "locked": true
+  },
+  {
+   "fixtureId": 74166056,
+   "league": "Champions League",
+   "kickoff": "2026-12-08T20:00:00Z",
+   "home": "AS Roma",
+   "away": "Sporting CP",
+   "probs": {
+    "home": 62.9,
+    "draw": 19.8,
+    "away": 17.3
+   },
+   "outcome": "home",
+   "tip": "AS Roma to win",
+   "probability": 62.9,
+   "fairOdds": 1.59,
+   "bookOdds": null,
+   "odds": 1.59,
+   "value": null,
+   "doubleChance": {
+    "tip": "AS Roma or draw",
+    "probability": 82.7,
+    "fairOdds": 1.21
+   },
+   "free": true
+  },
+  {
+   "fixtureId": 74166058,
+   "league": "Champions League",
+   "kickoff": "2026-12-08T20:00:00Z",
+   "home": "Aston Villa",
+   "away": "Paris Saint-Germain",
+   "locked": true
+  },
+  {
+   "fixtureId": 74166060,
+   "league": "Champions League",
+   "kickoff": "2026-12-08T20:00:00Z",
+   "home": "FC Barcelona",
+   "away": "Manchester City",
+   "locked": true
+  },
+  {
+   "fixtureId": 74166062,
+   "league": "Champions League",
+   "kickoff": "2026-12-08T20:00:00Z",
+   "home": "Bayern Munich",
+   "away": "Slavia Prague",
+   "locked": true
+  },
+  {
+   "fixtureId": 74166064,
+   "league": "Champions League",
+   "kickoff": "2026-12-08T20:00:00Z",
+   "home": "Manchester United",
+   "away": "RB Leipzig",
+   "locked": true
+  },
+  {
+   "fixtureId": 74166066,
+   "league": "Champions League",
+   "kickoff": "2026-12-08T20:00:00Z",
+   "home": "SSC Napoli",
+   "away": "Club Brugge",
+   "locked": true
+  },
+  {
+   "fixtureId": 72036348,
+   "league": "Ligue 1",
+   "kickoff": "2026-12-11T19:45:00Z",
+   "home": "AJ Auxerre",
+   "away": "Toulouse FC",
+   "locked": true
+  },
+  {
+   "fixtureId": 72478772,
+   "league": "LaLiga",
+   "kickoff": "2026-12-11T20:00:00Z",
+   "home": "Elche CF",
+   "away": "Sevilla FC",
+   "locked": true
+  },
+  {
+   "fixtureId": 72513364,
+   "league": "Bundesliga",
+   "kickoff": "2026-12-12T14:30:00Z",
+   "home": "Borussia Dortmund",
+   "away": "FC Augsburg",
+   "locked": true
+  },
+  {
+   "fixtureId": 72513366,
+   "league": "Bundesliga",
+   "kickoff": "2026-12-12T14:30:00Z",
+   "home": "VfB Stuttgart",
+   "away": "Union Berlin",
+   "locked": true
+  },
+  {
+   "fixtureId": 72513376,
+   "league": "Bundesliga",
+   "kickoff": "2026-12-12T14:30:00Z",
+   "home": "1. FC Cologne",
+   "away": "RB Leipzig",
+   "locked": true
+  },
+  {
+   "fixtureId": 72221490,
+   "league": "Premier League",
+   "kickoff": "2026-12-12T15:00:00Z",
+   "home": "Liverpool",
+   "away": "Leeds United",
+   "locked": true
+  },
+  {
+   "fixtureId": 72221488,
+   "league": "Premier League",
+   "kickoff": "2026-12-12T15:00:00Z",
+   "home": "Ipswich Town",
+   "away": "Newcastle United",
+   "locked": true
+  },
+  {
+   "fixtureId": 72478784,
+   "league": "LaLiga",
+   "kickoff": "2026-12-12T15:15:00Z",
+   "home": "Villarreal",
+   "away": "Rayo Vallecano",
+   "locked": true
+  },
+  {
+   "fixtureId": 72036360,
+   "league": "Ligue 1",
+   "kickoff": "2026-12-12T16:15:00Z",
+   "home": "Paris Saint-Germain",
+   "away": "Paris FC",
+   "locked": true
+  },
+  {
+   "fixtureId": 72221492,
+   "league": "Premier League",
+   "kickoff": "2026-12-12T17:30:00Z",
+   "home": "Manchester City",
+   "away": "Chelsea",
+   "locked": true
+  },
+  {
+   "fixtureId": 72478778,
+   "league": "LaLiga",
+   "kickoff": "2026-12-12T17:30:00Z",
+   "home": "Malaga CF",
+   "away": "FC Barcelona",
+   "probs": {
+    "home": 6,
+    "draw": 9.7,
+    "away": 84.3
+   },
+   "outcome": "away",
+   "tip": "FC Barcelona to win",
+   "probability": 84.3,
+   "fairOdds": 1.19,
+   "bookOdds": null,
+   "odds": 1.19,
+   "value": null,
+   "doubleChance": {
+    "tip": "FC Barcelona or draw",
+    "probability": 94,
+    "fairOdds": 1.06
+   },
+   "free": true
+  },
+  {
+   "fixtureId": 71945470,
+   "league": "Serie A",
+   "kickoff": "2026-12-12T19:45:00Z",
+   "home": "Como 1907",
+   "away": "Bologna",
+   "locked": true
+  },
+  {
+   "fixtureId": 72036350,
+   "league": "Ligue 1",
+   "kickoff": "2026-12-12T19:45:00Z",
+   "home": "Stade Brest",
+   "away": "ESTAC Troyes",
+   "locked": true
+  },
+  {
+   "fixtureId": 72036346,
+   "league": "Ligue 1",
+   "kickoff": "2026-12-12T19:45:00Z",
+   "home": "Angers SCO",
+   "away": "Strasbourg",
+   "locked": true
+  },
+  {
+   "fixtureId": 72478768,
+   "league": "LaLiga",
+   "kickoff": "2026-12-12T20:00:00Z",
+   "home": "Real Betis",
+   "away": "Racing Santander",
+   "locked": true
+  },
+  {
+   "fixtureId": 71945478,
+   "league": "Serie A",
+   "kickoff": "2026-12-13T11:30:00Z",
+   "home": "Lazio",
+   "away": "AS Roma",
+   "locked": true
+  },
+  {
+   "fixtureId": 72478766,
+   "league": "LaLiga",
+   "kickoff": "2026-12-13T13:00:00Z",
+   "home": "Atletico Madrid",
+   "away": "Valencia",
+   "locked": true
+  },
+  {
+   "fixtureId": 72221476,
+   "league": "Premier League",
+   "kickoff": "2026-12-13T14:00:00Z",
+   "home": "Arsenal",
+   "away": "AFC Bournemouth",
+   "locked": true
+  },
+  {
+   "fixtureId": 72221478,
+   "league": "Premier League",
+   "kickoff": "2026-12-13T14:00:00Z",
+   "home": "Brighton",
+   "away": "Everton",
+   "locked": true
+  },
+  {
+   "fixtureId": 71945472,
+   "league": "Serie A",
+   "kickoff": "2026-12-13T14:00:00Z",
+   "home": "Inter",
+   "away": "Torino",
+   "locked": true
+  },
+  {
+   "fixtureId": 72221480,
+   "league": "Premier League",
+   "kickoff": "2026-12-13T16:30:00Z",
+   "home": "Coventry City",
+   "away": "Aston Villa",
+   "locked": true
+  },
+  {
+   "fixtureId": 72513368,
+   "league": "Bundesliga",
+   "kickoff": "2026-12-13T16:30:00Z",
+   "home": "TSG Hoffenheim",
+   "away": "Bayern Munich",
+   "locked": true
+  },
+  {
+   "fixtureId": 71945484,
+   "league": "Serie A",
+   "kickoff": "2026-12-13T17:00:00Z",
+   "home": "Parma",
+   "away": "Fiorentina",
+   "locked": true
+  },
+  {
+   "fixtureId": 72478782,
+   "league": "LaLiga",
+   "kickoff": "2026-12-13T17:30:00Z",
+   "home": "Real Sociedad",
+   "away": "Getafe",
+   "locked": true
+  },
+  {
+   "fixtureId": 72513378,
+   "league": "Bundesliga",
+   "kickoff": "2026-12-13T18:30:00Z",
+   "home": "Werder Bremen",
+   "away": "Bayer Leverkusen",
+   "locked": true
+  },
+  {
+   "fixtureId": 72221482,
+   "league": "Premier League",
+   "kickoff": "2026-12-13T19:00:00Z",
+   "home": "Crystal Palace",
+   "away": "Manchester United",
+   "locked": true
+  },
+  {
+   "fixtureId": 72036356,
+   "league": "Ligue 1",
+   "kickoff": "2026-12-13T19:45:00Z",
+   "home": "Olympique Lyon",
+   "away": "Olympique Marseille",
+   "locked": true
+  },
+  {
+   "fixtureId": 72478780,
+   "league": "LaLiga",
+   "kickoff": "2026-12-13T20:00:00Z",
+   "home": "Real Madrid",
+   "away": "CA Osasuna",
+   "probs": {
+    "home": 84.3,
+    "draw": 10,
+    "away": 5.7
+   },
+   "outcome": "home",
+   "tip": "Real Madrid to win",
+   "probability": 84.3,
+   "fairOdds": 1.19,
+   "bookOdds": null,
+   "odds": 1.19,
+   "value": null,
+   "doubleChance": {
+    "tip": "Real Madrid or draw",
+    "probability": 94.3,
+    "fairOdds": 1.06
+   },
+   "free": true
+  },
+  {
+   "fixtureId": 71945466,
+   "league": "Serie A",
+   "kickoff": "2026-12-14T17:30:00Z",
+   "home": "Atalanta",
+   "away": "Genoa",
+   "locked": true
+  },
+  {
+   "fixtureId": 71945476,
+   "league": "Serie A",
+   "kickoff": "2026-12-14T19:45:00Z",
+   "home": "Juventus",
+   "away": "AC Monza",
+   "locked": true
+  },
+  {
+   "fixtureId": 75807060,
+   "league": "Premier League",
+   "kickoff": "2026-12-14T20:00:00Z",
+   "home": "Hull City",
+   "away": "Tottenham Hotspur",
+   "locked": true
+  }
+ ]
+}

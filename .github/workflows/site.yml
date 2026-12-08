@@ -1,0 +1,69 @@
+name: Update and publish website
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 */6 * * *'   # every 6 hours
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Track record and prediction cache stay private (never in the public repo or website)
+      - name: Restore private data
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/history.json
+            data/prediction-cache.json
+          key: pitchwise-data-${{ github.run_id }}
+          restore-keys: pitchwise-data-
+
+      - name: Refresh fixtures and predictions
+        env:
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+          ODDS_ENABLED: ${{ vars.ODDS_ENABLED }}
+          FREE_PICKS: ${{ vars.FREE_PICKS }}
+        run: node scripts/update.js
+
+      - name: Save private data
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            data/history.json
+            data/prediction-cache.json
+          key: pitchwise-data-${{ github.run_id }}
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

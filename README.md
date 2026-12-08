@@ -9,6 +9,16 @@ A complete web service for daily football predictions with paid Premium access.
 - **Accounts:** email and password, with secure cookies and rate-limited login.
 - **One small server:** Node.js and SQLite, with no separate database to run. The design works on phones (installable) and desktops.
 
+## Free website (GitHub Pages)
+
+The `site/` folder is a free edition published on GitHub Pages by `.github/workflows/site.yml`:
+
+- Every 6 hours (and on every push), `scripts/update.js` refreshes the fixtures and predictions and publishes the site.
+- Without an `API_FOOTBALL_KEY` secret, it keeps showing the saved real fixtures (demo).
+- Add your key at **Settings → Secrets and variables → Actions → New repository secret**, named `API_FOOTBALL_KEY`. The site then updates by itself.
+- Only free picks are published with their tips. Premium tips and the private track-record data never reach the public repo or the website.
+- Payments need a server: the full service in `src/`, or serverless functions (as on Soko Plus).
+
 ## Run it on your computer (5 minutes)
 
 You need Node.js 20 or newer.
