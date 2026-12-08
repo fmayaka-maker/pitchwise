@@ -1,0 +1,72 @@
+# Pitchwise — football prediction web service
+
+A complete web service for daily football predictions with paid Premium access.
+
+- **Real fixtures, predictions and odds** for the Champions League, Premier League, LaLiga, Serie A, Bundesliga and Ligue 1, refreshed automatically from API-Football.
+- **Free vs Premium:** free users see the Pick of the Day plus 2 more picks. Every other pick is locked, and its tip is never sent to the browser.
+- **Payments:** M-Pesa STK push (Safaricom Daraja) and cards or international payments (Paystack). Premium unlocks automatically once payment is confirmed.
+- **Public track record:** every published pick is settled after full time as Won or Lost, with the hit rate and profit shown.
+- **Accounts:** email and password, with secure cookies and rate-limited login.
+- **One small server:** Node.js and SQLite, with no separate database to run. The design works on phones (installable) and desktops.
+
+## Run it on your computer (5 minutes)
+
+You need Node.js 20 or newer.
+
+```bash
+npm install
+cp .env.example .env        # then edit .env
+npm start                   # open http://localhost:3000
+```
+
+With no `API_FOOTBALL_KEY`, the service runs in **demo mode**. It shows real fixtures saved on 8 Dec 2026. To try Premium without paying, set `DEMO_PAYMENTS=true` and `NODE_ENV=development` (testing only).
+
+## Go live: the accounts you need
+
+| What | Where | Notes |
+|---|---|---|
+| Football data | api-football.com | Free plan: 100 calls a day, enough for testing (set `REQUEST_DELAY_MS=6500`). For daily production use, a paid plan is needed. |
+| M-Pesa | developer.safaricom.co.ke | Create an app, test in sandbox, then apply for Go-Live with your Paybill or Till. |
+| Cards / international | paystack.com | A Kenyan business account. Set the webhook URL to `https://YOUR-DOMAIN/api/pay/paystack/webhook`. |
+| Hosting | Render, Railway, Fly.io or any VPS | Needs a persistent disk for `data/`. |
+
+Put each key in `.env`, or in your host's environment settings. Never commit `.env`.
+
+## Deploy on Render (example)
+
+1. Push this folder to a private GitHub repository.
+2. In Render, create a **Web Service** from the repository.
+   - Build command: `npm install`
+   - Start command: `npm start`
+3. Add a **Disk** mounted at `/var/data`, and set `DATA_DIR=/var/data`.
+4. Add the environment variables from `.env.example`. Set `BASE_URL` to your Render or custom domain (https).
+5. Point your domain at Render, then set the Paystack webhook URL.
+
+## How predictions work
+
+- Every `REFRESH_MINUTES`, the server fetches upcoming fixtures for each league and API-Football's win probabilities for each game. It also fetches bookmaker odds when `ODDS_ENABLED=true`.
+- The pick is the most likely result, published only when its win chance is at least `MIN_CONFIDENCE`.
+- The odds shown are the bookmaker's price if available, otherwise fair odds (100 ÷ win %). The app flags a "value edge" when the bookmaker pays more than our fair odds.
+- Pick of the Day is the strongest pick in the next 36 hours that still pays at least 1.45.
+- Finished games settle stored picks automatically. Picks lock at kick-off, so the record cannot be edited afterwards.
+
+## Changing prices and plans
+
+Edit `config.plans` in `src/config.js`. Prices are in KES.
+
+## API
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/picks` | Picks. Locked ones carry no tip unless the user is Premium. |
+| GET | `/api/results` | Track record, settled picks and recent scores |
+| POST | `/api/auth/register` · `/api/auth/login` · `/api/auth/logout` | Accounts |
+| GET | `/api/plans` | Plans and the payment methods that are set up |
+| POST | `/api/pay` | `{plan, method: "mpesa"\|"card", phone}` |
+| GET | `/api/pay/status/:reference` | Polls until the payment is paid or failed |
+| POST | `/api/pay/mpesa/callback/:secret` | Safaricom callback |
+| POST | `/api/pay/paystack/webhook` | Paystack webhook (signature checked) |
+
+## Responsible use
+
+The app shows 18+ and responsible-gambling messages on every screen. Before launch, check Kenya's rules for selling betting tips with the Betting Control and Licensing Board, along with the rules of any other country you target. Also check the app-store policies if you wrap the service as an app.
