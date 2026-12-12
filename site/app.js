@@ -180,7 +180,7 @@ function slipCard(s, compact) {
   const hidden = s.legs.some((l) => l.locked);
   return h('section', { class: 'slip' + (compact ? ' compact' : '') + (premium ? ' premium' : ''), 'aria-label': premium ? 'Premium slip' : 'Free safe slip' },
     h('div', { class: 'row' },
-      h('div', {}, h('span', { class: 'badge' + (premium ? ' gold' : '') }, premium ? `PREMIUM · BIG ODDS · ${s.legs.length} GAMES` : `FREE SAFE SLIP · ${s.legs.length} GAMES`),
+      h('div', {}, h('span', { class: 'badge' + (premium ? ' gold' : '') }, premium ? `PREMIUM · BIG ODDS · ${s.legs.length} GAMES` : `FREE SLIP · ${s.legs.length} GAMES`),
         !compact && s.chance ? h('div', { class: 'chance-big' }, h('b', {}, '≈ ' + Math.round(s.chance) + '%'), h('span', { class: 'small' }, ` chance all ${s.legs.length} win`)) : null,
         compact ? h('div', { class: 'small', style: 'margin-top:6px' }, new Date(s.legs[0].kickoff).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })) : null),
       h('div', { style: 'text-align:right' }, h('div', { class: 'small' }, 'Total odds'), h('div', { class: 'big-odds', style: 'font-size:28px' }, odds(s.totalOdds)))),
@@ -190,7 +190,7 @@ function slipCard(s, compact) {
     hidden && !compact ? h('a', { class: 'btn', href: '#premium', style: 'display:flex;align-items:center;justify-content:center' }, 'Unlock the big-odds slip') : null,
     compact || hidden ? null : h('p', { class: 'small', style: 'margin:0' }, premium
       ? `Bigger odds, bigger risk: about a ${Math.round(s.chance)}% chance all ${s.legs.length} win.`
-      : `Each leg is one of the most likely outcomes on the weekend's fixtures (at least ${s.legs.reduce((m, l) => Math.min(m, Math.round(l.probability)), 100)}% likely), using bookmaker-market probabilities with the margin removed where available. Even safe picks lose sometimes, and every game is ticked ✓ or crossed ✗ here as soon as it ends. ${s.legs.some((l) => l.bestBook) ? 'Best odds across 1xBet, Bet365, Pinnacle, Betway and others.' : 'Fair odds shown until bookmaker prices are on.'}`));
+      : `Total odds kept between 3 and 4, built from the steadiest markets with the highest combined chance (every leg at least ${s.legs.reduce((m, l) => Math.min(m, Math.round(l.probability)), 100)}% likely), using bookmaker-market probabilities with the margin removed where available. Even safe picks lose sometimes, and every game is ticked ✓ or crossed ✗ here as soon as it ends. ${s.legs.some((l) => l.bestBook) ? 'Best odds across 1xBet, Bet365, Pinnacle, Betway and others.' : 'Fair odds shown until bookmaker prices are on.'}`));
 }
 
 function pickCard(p) {
@@ -226,7 +226,7 @@ function renderPicks() {
   const lockedCount = d.picks.filter((p) => p.locked).length;
   const main = h('div', { class: 'stack' },
     h('div', {}, h('div', { class: 'eyebrow' }, h('span', { class: 'dot-live' }), d.source === 'demo' ? 'Real fixtures · saved snapshot' : 'Live fixtures · updated automatically'),
-      h('h1', {}, d.slip ? `Free safe slip · ${Math.round(d.slip.chance)}% chance` : "Today's top picks")),
+      h('h1', {}, d.slip ? `Free slip · odds ${odds(d.slip.totalOdds)}` : "Today's top picks")),
     d.slip ? slipCard(d.slip) : null,
     d.premiumSlip && !S.user?.premium ? slipCard(d.premiumSlip) : null,
     d.error && !d.picks.length ? h('div', { class: 'panel' }, 'Fixtures are refreshing — please check back in a few minutes.') : null,

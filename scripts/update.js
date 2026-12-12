@@ -17,7 +17,7 @@ const DAYS_AHEAD = Number(process.env.DAYS_AHEAD || 5);
 const FULL_EVERY_H = Number(process.env.FULL_EVERY_HOURS || 6);
 const SLIP_LEGS = Number(process.env.SLIP_LEGS || 4);
 const SLIP_TARGET = Number(process.env.SLIP_TARGET_ODDS || 5);
-const SAFE_MIN = Number(process.env.SAFE_MIN_CHANCE || 80); // every free (safe) leg must be at least this likely, %
+const SAFE_MIN = Number(process.env.SAFE_MIN_CHANCE || 62); // every free leg must be at least this likely, %
 const ODDS = process.env.ODDS_ENABLED !== 'false'; // bookmaker odds on by default
 const LEAGUES = { 2: 'Champions League', 39: 'Premier League', 140: 'LaLiga', 135: 'Serie A', 78: 'Bundesliga', 61: 'Ligue 1' };
 const LIVE = ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE', 'INT'];
@@ -145,27 +145,42 @@ function buildSlip(picks) {
   return null;
 }
 
-// FREE "safe" slip: 4 different games, each leg at least SAFE_MIN % likely, chosen to maximise the
-// chance that all 4 win. Steadiest markets only (double chance, draw no bet, over 1.5, team to score,
-// under 3.5, match result for big favourites). Legs paying under 1.12 are skipped (too little value).
-const SAFE_MARKETS = new Set(['1', '2', '1X', 'X2', 'DNB1', 'DNB2', 'O1.5', 'U3.5', 'H0.5', 'A0.5', '12']);
+// FREE "safe" slip: 4 different games, steadiest markets only, total odds between SAFE_MIN_ODDS and
+// SAFE_MAX_ODDS (default 3–4). Among all combinations in that range we take the one with the highest
+// chance that all 4 win (market-backed chances preferred). Every leg must be at least SAFE_MIN % likely.
+const SAFE_MARKETS = new Set(['1', '2', '1X', 'X2', 'DNB1', 'DNB2', 'O1.5', 'U3.5', 'H0.5', 'A0.5', '12', 'O2.5', 'GG']);
+const SAFE_LO = Number(process.env.SAFE_MIN_ODDS || 3), SAFE_HI = Number(process.env.SAFE_MAX_ODDS || 4);
 function buildSafeSlip(picks) {
   const now = Date.now();
   for (const hours of [30, 54, 78, 200]) {
-    const options = [];
-    for (const g of picks.filter((p) => new Date(p.kickoff) - now > 20 * 60e3 && new Date(p.kickoff) - now < hours * 3600e3)) {
-      const best = g.markets.filter((m) => SAFE_MARKETS.has(m.code) && m.probability >= SAFE_MIN && m.odds >= 1.12)
-        // market-backed chances first, then the likeliest; ties go to the better price
-        .sort((a, b) => (b.source !== 'model') - (a.source !== 'model') || b.probability - a.probability || b.odds - a.odds)[0];
-      if (best) options.push({ g, m: best });
+    const games = picks.filter((p) => new Date(p.kickoff) - now > 20 * 60e3 && new Date(p.kickoff) - now < hours * 3600e3).slice(0, 18);
+    const pool = [];
+    for (const g of games) {
+      g.markets.filter((m) => SAFE_MARKETS.has(m.code) && m.probability >= SAFE_MIN && m.odds >= 1.15 && m.odds <= 1.9)
+        .sort((a, b) => b.probability - a.probability).slice(0, 3)
+        .forEach((m) => pool.push({ g, m }));
     }
-    if (options.length < SLIP_LEGS) continue;
-    // prefer market-backed legs and spread across leagues
-    options.sort((a, b) => (b.m.source !== 'model') - (a.m.source !== 'model') || b.m.probability - a.m.probability);
-    const chosen = [], leagues = {};
-    for (const o of options) { if ((leagues[o.g.league] || 0) >= 2) continue; chosen.push(o); leagues[o.g.league] = (leagues[o.g.league] || 0) + 1; if (chosen.length === SLIP_LEGS) break; }
-    for (const o of options) { if (chosen.length >= SLIP_LEGS) break; if (!chosen.includes(o)) chosen.push(o); }
-    return makeSlip(chosen, 'safe');
+    if (new Set(pool.map((x) => x.g.fixtureId)).size < SLIP_LEGS) continue;
+    let best = null;
+    const walk = (start, chosen, prod, logp, used) => {
+      if (prod > SAFE_HI * 1.02) return;
+      if (chosen.length === SLIP_LEGS) {
+        const inRange = prod >= SAFE_LO && prod <= SAFE_HI;
+        const backed = chosen.filter((c) => c.m.source !== 'model').length;
+        const leagues = new Set(chosen.map((c) => c.g.league)).size;
+        const score = (inRange ? 0 : 10 + Math.abs(prod - SAFE_LO)) - logp - backed * 0.02 - leagues * 0.01;
+        if (!best || score < best.score) best = { score, chosen: chosen.slice(), prod };
+        return;
+      }
+      for (let i = start; i < pool.length; i++) {
+        if (used.has(pool[i].g.fixtureId)) continue;
+        used.add(pool[i].g.fixtureId); chosen.push(pool[i]);
+        walk(i + 1, chosen, prod * pool[i].m.odds, logp + Math.log(pool[i].m.probability / 100), used);
+        chosen.pop(); used.delete(pool[i].g.fixtureId);
+      }
+    };
+    walk(0, [], 1, 0, new Set());
+    if (best && best.prod >= SAFE_LO * 0.95) return makeSlip(best.chosen, 'safe');
   }
   return null;
 }
