@@ -69,7 +69,9 @@ jobs:
             echo "::notice::Cloudflare secrets not set yet - skipping the Cloudflare site."; exit 0
           fi
           # remove stray spaces/new lines that can sneak in when pasting secrets
-          export CLOUDFLARE_API_TOKEN=$(printf '%s' "$CLOUDFLARE_API_TOKEN" | tr -d '[:space:]')
+          # if the whole test command was pasted (curl ... Bearer TOKEN), keep only the token
+          case "$CLOUDFLARE_API_TOKEN" in *Bearer*) CLOUDFLARE_API_TOKEN=$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sed -E 's/.*Bearer[[:space:]]+([A-Za-z0-9_.-]+).*/\1/');; esac
+          export CLOUDFLARE_API_TOKEN=$(printf '%s' "$CLOUDFLARE_API_TOKEN" | tr -d '[:space:]"')
           export CLOUDFLARE_ACCOUNT_ID=$(printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]')
           PAYSTACK_SECRET_KEY=$(printf '%s' "$PAYSTACK_SECRET_KEY" | tr -d '[:space:]')
           # safe check of the token's shape (never prints the token)

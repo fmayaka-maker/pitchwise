@@ -43,7 +43,8 @@ async function api(p, params) {
   budget.used++;
   const url = new URL('https://v3.football.api-sports.io' + p);
   Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
-  const res = await fetch(url, { headers: { 'x-apisports-key': KEY } });
+  let res = await fetch(url, { headers: { 'x-apisports-key': KEY } });
+  if (res.status >= 500) { await sleep(8000); res = await fetch(url, { headers: { 'x-apisports-key': KEY } }); budget.used++; } // one retry on a server hiccup
   calls++;
   if (!res.ok) throw new Error(`${p} HTTP ${res.status}`);
   const j = await res.json();
