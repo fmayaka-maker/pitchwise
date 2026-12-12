@@ -2,7 +2,7 @@
 // Free website edition (GitHub Pages): data comes from ./data/*.json, refreshed by GitHub Actions.
 (function () {
   const PLANS = [{ id: 'week', name: 'Weekly', days: 7, kes: 299, usd: 2.3 }, { id: 'month', name: 'Monthly', days: 30, kes: 999, usd: 7.7 }, { id: 'year', name: 'Season (12 months)', days: 365, kes: 7499, usd: 58 }];
-  const files = { '/api/picks': 'data/picks.json', '/api/results': 'data/results.json' };
+  const files = { '/api/picks': 'data/picks.json', '/api/results': 'data/results.json', '/api/fx': 'data/fx.json' };
   const real = window.fetch.bind(window);
   window.fetch = async function (url, opts) {
     const u = String(url);
@@ -16,7 +16,23 @@
 })();
 // Pitchwise web app — plain JS, no build step.
 
-const S = { user: null, picks: null, results: null, plans: null, league: 'All', resultsLeague: null, plan: 'month', method: null };
+// ---------- currency (KES, USD, EUR) ----------
+const CUR = {
+  KES: { sym: 'KSh ', dp: 0, step: 50, stake: 100 },
+  USD: { sym: 'US$', dp: 2, step: 1, stake: 5 },
+  EUR: { sym: '€', dp: 2, step: 1, stake: 5 },
+};
+const FX_DEFAULT = { rates: { USD: 1, KES: 129.5, EUR: 0.906 }, source: 'saved', date: '2026-12-12' };
+function defaultCur() {
+  try { const c = localStorage.getItem('pw_cur'); if (CUR[c]) return c; } catch (e) {}
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  return tz === 'Africa/Nairobi' ? 'KES' : tz.startsWith('Europe/') ? 'EUR' : 'USD';
+}
+function conv(amount, from, to) { const r = (S.fx || FX_DEFAULT).rates; return (amount / r[from]) * r[to]; }
+function money(amount, cur) { const c = CUR[cur]; return c.sym + Number(amount).toLocaleString(undefined, { minimumFractionDigits: c.dp, maximumFractionDigits: c.dp }); }
+function setCur(c) { S.cur = c; S.stake = null; try { localStorage.setItem('pw_cur', c); } catch (e) {} document.getElementById('curSel').value = c; route(); }
+
+const S = { cur: defaultCur(), fx: null, stake: null, user: null, picks: null, results: null, plans: null, league: 'All', resultsLeague: null, plan: 'month', method: null };
 const LEAGUES = ['All', 'Champions League', 'Premier League', 'LaLiga', 'Serie A', 'Bundesliga', 'Ligue 1'];
 const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -74,6 +90,7 @@ const view = () => document.getElementById('view');
 function mount(...nodes) { const v = view(); v.replaceChildren(...nodes); }
 
 // ---------- data ----------
+async function loadFx() { try { S.fx = await api('/api/fx'); } catch (e) { S.fx = FX_DEFAULT; } }
 async function loadPicks() { S.picks = await api('/api/picks'); S.user = S.picks.user; syncChrome(); }
 async function loadResults() { S.results = await api('/api/results'); }
 async function loadPlans() {
@@ -126,7 +143,24 @@ function slipLeg(l) {
     : h('span', { class: 'small' }, when(l.kickoff));
   return h('button', { class: 'leg ' + st, onclick: () => openMatch(l) }, ic,
     h('span', { class: 'leg-main' }, h('span', { class: 'teamline' }, `${l.home} v ${l.away}`), h('span', { class: 'small' }, `${l.league} · ${l.market || 'Match result'}`), h('b', { style: 'font-size:14px' }, l.tip)),
-    h('span', { class: 'leg-side' }, h('span', { class: 'odds' }, odds(l.odds)), right));
+    h('span', { class: 'leg-side' }, h('span', { class: 'odds' }, odds(l.odds)), l.bestBook ? h('span', { class: 'book' }, l.bestBook) : null, right));
+}
+
+function stakeBox(s) {
+  const c = CUR[S.cur];
+  const stake = S.stake ?? c.stake;
+  const out = h('div', { class: 'returns' });
+  const paint = (v) => {
+    const st = Math.max(0, Number(v) || 0), ret = st * s.totalOdds;
+    out.replaceChildren(
+      h('div', {}, h('span', { class: 'small' }, 'Possible return'), h('b', { class: 'ret-main' }, money(ret, S.cur))),
+      h('div', { class: 'ret-other small' }, Object.keys(CUR).filter((k) => k !== S.cur).map((k) => h('span', {}, money(conv(ret, S.cur, k), k)))));
+  };
+  const input = h('input', { class: 'input stake', type: 'number', inputmode: 'decimal', min: '0', step: String(c.step), value: String(stake), 'aria-label': 'Stake in ' + S.cur,
+    oninput: (e) => { S.stake = e.target.value; paint(e.target.value); } });
+  paint(stake);
+  return h('div', { class: 'stakebox' },
+    h('label', { class: 'field', style: 'flex:0 0 130px' }, 'Stake (' + S.cur + ')', input), out);
 }
 
 function slipCard(s, compact) {
@@ -142,7 +176,8 @@ function slipCard(s, compact) {
       h('div', { style: 'text-align:right' }, h('div', { class: 'small' }, 'Total odds'), h('div', { class: 'big-odds', style: 'font-size:28px' }, odds(s.totalOdds)))),
     banner,
     h('div', { class: 'legs' }, s.legs.map(slipLeg)),
-    compact ? null : h('p', { class: 'small', style: 'margin:0' }, `Our model gives all ${s.legs.length} winning together about a ${Math.round(s.chance)}% chance — every game is ticked ✓ or crossed ✗ here as soon as it ends.`));
+    compact ? null : stakeBox(s),
+    compact ? null : h('p', { class: 'small', style: 'margin:0' }, `${s.legs.some((l) => l.bestBook) ? 'Best odds across 1xBet, Bet365, Pinnacle, Betway and other major bookmakers. ' : 'Fair odds from our model — bookmaker odds appear once live data is on. '}Our model gives all ${s.legs.length} winning together about a ${Math.round(s.chance)}% chance. Every game is ticked ✓ or crossed ✗ here as soon as it ends.`));
 }
 
 function pickCard(p) {
@@ -166,7 +201,7 @@ function promoPanel() {
     h('span', { class: 'badge', style: 'align-self:flex-start' }, 'PREMIUM'),
     h('h2', {}, 'Unlock every pick, every day'),
     h('ul', { class: 'benefits' }, ['All daily predictions', 'Value alerts on bookmaker odds', 'Safer double-chance options', 'No ads'].map((t) => h('li', {}, icon('tick'), t))),
-    h('a', { class: 'btn', href: '#premium', style: 'display:flex;align-items:center;justify-content:center' }, 'See plans from KES 299'));
+    h('a', { class: 'btn', href: '#premium', style: 'display:flex;align-items:center;justify-content:center' }, 'See plans from ' + money(S.cur === 'KES' ? 299 : conv(299, 'KES', S.cur), S.cur)));
 }
 
 function renderPicks() {
@@ -189,16 +224,27 @@ function renderPicks() {
   mount(h('div', { class: 'layout' }, main, h('aside', { class: 'stack' }, promoPanel())));
 }
 
+function booksPanel(p) {
+  const rows = Object.entries(p.books).sort((a, b) => b[1] - a[1]);
+  const c = CUR[S.cur];
+  return h('section', { class: 'panel' }, h('h2', {}, 'Compare bookmakers'),
+    h('p', { class: 'small', style: 'margin:4px 0 8px' }, `${p.tip} · return on ${money(c.stake, S.cur)}`),
+    rows.map(([name, o], i) => h('div', { class: 'mk-row' + (i === 0 ? ' on' : ''), style: 'grid-template-columns:minmax(0,1fr) 54px 90px' },
+      h('span', { class: 'mk-label' }, name, i === 0 ? h('span', { class: 'tag-free', style: 'color:var(--accent);border-color:var(--accent-line)' }, 'BEST') : null),
+      h('span', { class: 'mk-odds' }, odds(o)),
+      h('span', { class: 'mk-pct' }, money(c.stake * o, S.cur)))));
+}
+
 function marketsPanel(p) {
   const groups = [...new Set(p.markets.map((m) => m.group))];
   return h('section', { class: 'panel' }, h('h2', {}, 'All markets'),
-    h('p', { class: 'small', style: 'margin:4px 0 8px' }, 'Chance from our score model · odds are bookmaker prices where available, otherwise fair odds.'),
+    h('p', { class: 'small', style: 'margin:4px 0 8px' }, 'Chance from our score model · odds are the best price across major bookmakers where available, otherwise fair odds.'),
     groups.map((g) => h('div', { class: 'mk-group' }, h('div', { class: 'mk-title' }, g),
       p.markets.filter((m) => m.group === g).map((m) => h('div', { class: 'mk-row' + (m.code === p.code ? ' on' : '') },
         h('span', { class: 'mk-label' }, m.label, m.code === p.code ? h('span', { class: 'tag-free', style: 'color:var(--accent);border-color:var(--accent-line)' }, 'PICK') : null),
         h('span', { class: 'mk-bar' }, h('i', { style: `width:${m.probability}%` })),
         h('span', { class: 'mk-pct' }, pct(m.probability)),
-        h('span', { class: 'mk-odds' }, odds(m.odds)))))));
+        h('span', { class: 'mk-odds' }, odds(m.odds), m.bestBook ? h('small', {}, m.bestBook) : null))))));
 }
 
 function openMatch(p) {
@@ -219,6 +265,7 @@ function openMatch(p) {
           h('div', { class: 'big-odds', style: 'font-size:26px' }, odds(p.odds))),
         p.value != null ? h('div', { class: 'small', style: 'margin-top:6px' }, p.value > 0 ? `Value edge +${Math.round(p.value * 100)}% vs bookmaker` : 'Bookmaker price is below our fair odds — consider the safer option') : null),
       p.xg ? h('p', { class: 'small', style: 'margin:0' }, `Expected goals: ${p.home} ${p.xg.home.toFixed(1)} – ${p.xg.away.toFixed(1)} ${p.away}`) : null,
+      p.books ? booksPanel(p) : null,
       p.markets ? marketsPanel(p) : null,
       p.doubleChance ? h('section', { class: 'panel row' },
         h('div', {}, h('div', { style: 'font-weight:500' }, 'Safer: ' + p.doubleChance.tip), h('div', { class: 'small' }, 'Chance ' + pct(p.doubleChance.probability))),
@@ -267,7 +314,7 @@ function renderPremium() {
   const plan = S.plans.plans.find((p) => p.id === S.plan);
   const err = h('p', { class: 'err', role: 'alert' });
   const phone = h('input', { class: 'input', type: 'tel', inputmode: 'tel', autocomplete: 'tel', placeholder: '07XX XXX XXX', id: 'phone' });
-  const payBtn = h('button', { class: 'btn' }, available.length ? `Pay KES ${plan.kes.toLocaleString()}${S.method === 'mpesa' ? ' with M-Pesa' : S.method === 'card' ? ' by card' : ''}` : 'Payments open soon');
+  const payBtn = h('button', { class: 'btn' }, available.length ? `Pay ${money(plan.kes, 'KES')}${S.method === 'mpesa' ? ' with M-Pesa' : S.method === 'card' ? ' by card' : ''}` : 'Payments open soon');
   if (!available.length) payBtn.disabled = true;
   payBtn.addEventListener('click', () => pay({ phone: phone.value, err, btn: payBtn }));
 
@@ -288,7 +335,7 @@ function renderPremium() {
       h('button', { class: 'plan', role: 'radio', 'aria-checked': String(p.id === S.plan), onclick: () => { S.plan = p.id; renderPremium(); } },
         h('span', { class: 'radio' }),
         h('span', { style: 'flex:1' }, h('b', { style: 'display:block' }, p.name), h('span', { class: 'small' }, `${p.days} days`)),
-        h('span', {}, h('span', { class: 'price', style: 'display:block' }, 'KES ' + p.kes.toLocaleString()), h('span', { class: 'small' }, '≈ US$' + (Number.isInteger(p.usd) ? p.usd : p.usd.toFixed(2)))))));
+        h('span', {}, h('span', { class: 'price', style: 'display:block' }, money(S.cur === 'KES' ? p.kes : conv(p.kes, 'KES', S.cur), S.cur)), h('span', { class: 'small' }, Object.keys(CUR).filter((k) => k !== S.cur).map((k) => '≈ ' + money(conv(p.kes, 'KES', k), k)).join(' · '))))));
   }
   function payBlock() {
     return h('div', { class: 'stack', style: 'gap:12px' },
@@ -388,6 +435,7 @@ async function route() {
 }
 
 document.getElementById('accountBtn').addEventListener('click', () => openAccount());
+const curSel = document.getElementById('curSel'); curSel.value = S.cur; curSel.addEventListener('change', (e) => setCur(e.target.value));
 document.getElementById('sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') e.target.close(); });
 window.addEventListener('hashchange', route);
 
@@ -397,6 +445,7 @@ window.addEventListener('hashchange', route);
     history.replaceState(null, '', '/#premium');
     try { await loadPicks(); toast('Confirming your payment…'); await waitForPayment(paid); } catch (e) { /* ignore */ }
   }
+  await loadFx();
   route();
   let last = Date.now();
   setInterval(async () => {

@@ -133,3 +133,13 @@ dialog::backdrop{background:rgba(3,6,10,.7)}
 .mk-row.on .mk-label{color:var(--accent);font-weight:600}
 .mk-bar{height:5px;border-radius:3px;background:var(--line);overflow:hidden}.mk-bar>i{display:block;height:100%;background:var(--accent)}
 .mk-pct{text-align:right;color:var(--soft)}.mk-odds{text-align:right;font:700 13px var(--display)}
+.cur select{height:40px;border-radius:12px;background:var(--card);border:1px solid var(--line);color:var(--text);font:600 13px Inter,system-ui,sans-serif;padding:0 8px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.book{font-size:11px;color:var(--muted)}
+.mk-odds small{display:block;font:500 10px Inter,system-ui,sans-serif;color:var(--muted)}
+.stakebox{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:12px}
+.stakebox .input{width:100%}
+.returns{flex:1;min-width:150px;display:flex;flex-direction:column;gap:4px}
+.ret-main{display:block;font:700 24px var(--display);color:var(--accent)}
+.ret-other{display:flex;gap:10px;flex-wrap:wrap}
+@media (max-width:430px){.pill-premium span{display:none}.pill-premium{padding:0 12px}}

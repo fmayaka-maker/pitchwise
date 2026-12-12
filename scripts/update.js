@@ -5,7 +5,7 @@
 // Free offer: a 4-game slip with total odds of about 5. Premium tips are never published before kick-off.
 const fs = require('fs');
 const path = require('path');
-const { priceMarkets, settle, bookOddsMap } = require('./markets');
+const { priceMarkets, settle, collectBookOdds } = require('./markets');
 
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'site', 'data');
@@ -17,7 +17,7 @@ const DAYS_AHEAD = Number(process.env.DAYS_AHEAD || 5);
 const FULL_EVERY_H = Number(process.env.FULL_EVERY_HOURS || 6);
 const SLIP_LEGS = Number(process.env.SLIP_LEGS || 4);
 const SLIP_TARGET = Number(process.env.SLIP_TARGET_ODDS || 5);
-const ODDS = process.env.ODDS_ENABLED === 'true';
+const ODDS = process.env.ODDS_ENABLED !== 'false'; // bookmaker odds on by default
 const LEAGUES = { 2: 'Champions League', 39: 'Premier League', 140: 'LaLiga', 135: 'Serie A', 78: 'Bundesliga', 61: 'Ligue 1' };
 const LIVE = ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE', 'INT'];
 const DONE = ['FT', 'AET', 'PEN'];
@@ -66,9 +66,8 @@ async function liveData(state) {
         const entry = { at: Date.now(), probs: p ? { home: pct(p.predictions.percent.home), draw: pct(p.predictions.percent.draw), away: pct(p.predictions.percent.away) } : null, bookOdds: null };
         if (ODDS) {
           try {
-            const [o] = await api('/odds', { fixture: f.id, bookmaker: process.env.ODDS_BOOKMAKER_ID || '8' });
-            const bets = o?.bookmakers?.[0]?.bets;
-            if (bets) entry.bookOdds = bookOddsMap(bets);
+            const [o] = await api('/odds', { fixture: f.id }); // every bookmaker in one call
+            if (o?.bookmakers?.length) entry.bookOdds = collectBookOdds(o.bookmakers);
           } catch (e) { /* optional */ }
         }
         cache[f.id] = entry;
@@ -98,7 +97,7 @@ function toPick(f) {
   return {
     fixtureId: f.id, league: f.league, kickoff: f.kickoff, home: f.home, away: f.away, probs: f.probs, xg,
     code: main.code, market: main.group, tip: main.label, probability: main.probability,
-    fairOdds: main.fairOdds, bookOdds: main.bookOdds, odds: main.odds, value: main.value, markets,
+    fairOdds: main.fairOdds, bookOdds: main.bookOdds, bestBook: main.bestBook, books: main.books, odds: main.odds, value: main.value, markets,
   };
 }
 
@@ -143,7 +142,7 @@ function buildSlip(picks) {
     if (best && Math.abs(best.prod - SLIP_TARGET) < SLIP_TARGET * 0.12) {
       const legs = best.chosen.sort((a, b) => a.g.kickoff.localeCompare(b.g.kickoff)).map(({ g, m }) => ({
         fixtureId: g.fixtureId, league: g.league, kickoff: g.kickoff, home: g.home, away: g.away, probs: g.probs, xg: g.xg,
-        code: m.code, market: m.group, tip: m.label, probability: m.probability, odds: m.odds, fairOdds: m.fairOdds, bookOdds: m.bookOdds,
+        code: m.code, market: m.group, tip: m.label, probability: m.probability, odds: m.odds, fairOdds: m.fairOdds, bookOdds: m.bookOdds, bestBook: m.bestBook, books: m.books,
         markets: g.markets, status: 'pending', score: null, minute: null,
       }));
       return {
@@ -186,6 +185,25 @@ async function updateSlipScores(slip) {
     if (leg && applyToLeg(leg, f)) changed = true;
   }
   return changed;
+}
+
+// ---------- exchange rates (KES, USD, EUR), refreshed daily ----------
+// Rates by ExchangeRate-API (open access, no key). Fallback: mid-market rates checked 12 Dec 2026.
+async function updateFx(state) {
+  const fallback = { base: 'USD', rates: { USD: 1, KES: 129.5, EUR: 0.906 }, date: '2026-12-12', source: 'saved' };
+  if (state.fx && Date.now() - state.fx.at < 20 * 3600e3) return false;
+  try {
+    const r = await fetch('https://open.er-api.com/v6/latest/USD');
+    const j = await r.json();
+    if (j.result !== 'success' || !j.rates.KES || !j.rates.EUR) throw new Error('bad response');
+    state.fx = { at: Date.now(), base: 'USD', rates: { USD: 1, KES: j.rates.KES, EUR: j.rates.EUR }, date: j.time_last_update_utc, source: 'ExchangeRate-API' };
+  } catch (e) {
+    console.warn('fx update failed:', e.message);
+    if (!state.fx) state.fx = { at: 0, ...fallback };
+    else return false;
+  }
+  write(path.join(OUT, 'fx.json'), state.fx);
+  return true;
 }
 
 // ---------- main ----------
@@ -243,6 +261,9 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
   // keep showing the last finished slip (with its ticks) until a new one is ready
   slip = slip || state.slips[0] || null;
   state.slips = state.slips.slice(0, 60);
+
+  if (await updateFx(state)) publish = true;
+  if (!fs.existsSync(path.join(OUT, 'fx.json')) && state.fx) { write(path.join(OUT, 'fx.json'), state.fx); publish = true; }
 
   // 4) Publish
   if (publish) {
