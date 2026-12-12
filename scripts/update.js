@@ -32,7 +32,15 @@ const pct = (s) => Number(String(s || '0').replace('%', '')) || 0;
 const outcomeOf = (hg, ag) => (hg > ag ? 'home' : hg < ag ? 'away' : 'draw');
 
 let calls = 0;
+// API-Football free plan: 100 calls a day, dates from yesterday to tomorrow, no 'ids' lookups.
+const DAILY_BUDGET = Number(process.env.API_DAILY_BUDGET || 90);
+let budget = { day: '', used: 0 };
+const spare = () => DAILY_BUDGET - budget.used;
 async function api(p, params) {
+  const today = new Date().toISOString().slice(0, 10);
+  if (budget.day !== today) budget = { day: today, used: 0 };
+  if (budget.used >= DAILY_BUDGET) throw new Error('daily API budget used up');
+  budget.used++;
   const url = new URL('https://v3.football.api-sports.io' + p);
   Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
   const res = await fetch(url, { headers: { 'x-apisports-key': KEY } });
@@ -48,8 +56,11 @@ async function api(p, params) {
 async function liveData(state) {
   const now = new Date();
   const upcoming = [], recent = [];
-  for (let i = -2; i <= DAYS_AHEAD; i++) { // one call per date covers all leagues
-    for (const f of await api('/fixtures', { date: day(new Date(now.getTime() + i * 864e5)), timezone: 'UTC' })) {
+  for (let i = -1; i <= DAYS_AHEAD; i++) { // one call per date covers all leagues
+    let list = [];
+    try { list = await api('/fixtures', { date: day(new Date(now.getTime() + i * 864e5)), timezone: 'UTC' }); }
+    catch (e) { if (/Free plans|plan/i.test(e.message) && i !== 0) { console.log('skip date (plan limit):', i); continue; } throw e; }
+    for (const f of list) {
       const league = LEAGUES[f.league.id];
       if (!league) continue;
       const s = f.fixture.status.short;
@@ -61,11 +72,11 @@ async function liveData(state) {
   for (const f of upcoming) {
     const c = cache[f.id];
     const soon = new Date(f.kickoff) - now < 8 * 3600e3;
-    if (!c || Date.now() - c.at > (soon ? 5 : 24) * 3600e3) {
+    if ((!c || Date.now() - c.at > (soon ? 5 : 24) * 3600e3) && spare() > 4) {
       try {
         const [p] = await api('/predictions', { fixture: f.id });
         const entry = { at: Date.now(), probs: p ? { home: pct(p.predictions.percent.home), draw: pct(p.predictions.percent.draw), away: pct(p.predictions.percent.away) } : null, bookOdds: null };
-        if (ODDS) {
+        if (ODDS && spare() > 15) {
           try {
             const [o] = await api('/odds', { fixture: f.id }); // every bookmaker in one call
             if (o?.bookmakers?.length) entry.bookOdds = collectBookOdds(o.bookmakers);
@@ -219,13 +230,18 @@ function applyToLeg(leg, f) {
   return JSON.stringify([leg.status, leg.score, leg.minute]) !== before;
 }
 
+const cachedDay = {}; // one fixtures call per date per run, shared by both slips
 async function updateSlipScores(slip) {
   const open = slip.legs.filter((l) => !['won', 'lost', 'void'].includes(l.status) && new Date(l.kickoff) <= Date.now());
-  if (!open.length || !KEY) return false;
+  if (!open.length || !KEY || slip.source === 'demo') return false;
   let changed = false;
-  for (const f of await api('/fixtures', { ids: open.map((l) => l.fixtureId).join('-') })) {
-    const leg = slip.legs.find((l) => l.fixtureId === f.fixture.id);
-    if (leg && applyToLeg(leg, f)) changed = true;
+  const dates = [...new Set(open.map((l) => l.kickoff.slice(0, 10)))];
+  for (const d of dates) {
+    const list = cachedDay[d] || (cachedDay[d] = await api('/fixtures', { date: d, timezone: 'UTC' }));
+    for (const f of list) {
+      const leg = slip.legs.find((l) => l.fixtureId === f.fixture.id);
+      if (leg && applyToLeg(leg, f)) changed = true;
+    }
   }
   return changed;
 }
@@ -254,6 +270,7 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
 
 (async () => {
   const state = read(STATE, { cache: {}, history: [], slips: [], lastFull: 0 });
+  if (state.budget) budget = state.budget;
   const prevPicks = read(path.join(OUT, 'picks.json'), null);
   let publish = false;
 
@@ -274,6 +291,7 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
   }
   if (data) {
     state.lastFull = Date.now();
+    if (data.source === 'live') state.slips = state.slips.filter((s) => s.source === 'live' || !isOpen(s)).filter((s) => s.source === 'live');
     picks = data.upcoming.map(toPick).filter(Boolean).sort((a, b) => a.kickoff.localeCompare(b.kickoff));
 
     // settle the per-pick track record (frozen at kick-off)
@@ -302,7 +320,7 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
     let cur = state.slips.find((s) => s.kind === kind && isOpen(s));
     if (!cur && picks) {
       const fresh = build(picks.filter((p) => !used.has(p.fixtureId)));
-      if (fresh) { state.slips.unshift(fresh); cur = fresh; publish = true; }
+      if (fresh) { fresh.source = data ? data.source : 'demo'; state.slips.unshift(fresh); cur = fresh; publish = true; }
     }
     (cur?.legs || []).forEach((l) => used.add(l.fixtureId));
   }
@@ -345,7 +363,8 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
       recent: data ? data.recent.slice(0, 40) : read(path.join(OUT, 'results.json'), { recent: [] }).recent,
     });
   }
+  state.budget = budget;
   write(STATE, state);
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `publish=${publish}\n`);
-  console.log(`publish=${publish} full=${!!data} safe=${slip ? slip.status + ' @' + slip.totalOdds + ' ' + slip.chance + '%' : 'none'} premium=${vslip ? '@' + vslip.totalOdds : 'none'} api_calls=${calls}`);
+  console.log(`budget=${budget.used}/${DAILY_BUDGET} publish=${publish} full=${!!data} safe=${slip ? slip.status + ' @' + slip.totalOdds + ' ' + slip.chance + '%' : 'none'} premium=${vslip ? '@' + vslip.totalOdds : 'none'} api_calls=${calls}`);
 })();

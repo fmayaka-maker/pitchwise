@@ -72,6 +72,9 @@ jobs:
           export CLOUDFLARE_API_TOKEN=$(printf '%s' "$CLOUDFLARE_API_TOKEN" | tr -d '[:space:]')
           export CLOUDFLARE_ACCOUNT_ID=$(printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]')
           PAYSTACK_SECRET_KEY=$(printf '%s' "$PAYSTACK_SECRET_KEY" | tr -d '[:space:]')
+          # safe check of the token's shape (never prints the token)
+          echo "token length: ${#CLOUDFLARE_API_TOKEN}, starts: ${CLOUDFLARE_API_TOKEN:0:4}…, account id length: ${#CLOUDFLARE_ACCOUNT_ID}"
+          curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/user/tokens/verify | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{const j=JSON.parse(s);console.log('token check:',j.success?'valid ('+j.result.status+')':'INVALID '+JSON.stringify(j.errors))}catch(e){console.log('token check: no answer')}})"
           npm i -g wrangler@4 >/dev/null 2>&1
           # 1) database for Premium members (created once)
           if ! wrangler d1 list --json | grep -q '"name": *"pitchwise"'; then wrangler d1 create pitchwise; fi
