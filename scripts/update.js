@@ -17,6 +17,7 @@ const DAYS_AHEAD = Number(process.env.DAYS_AHEAD || 5);
 const FULL_EVERY_H = Number(process.env.FULL_EVERY_HOURS || 6);
 const SLIP_LEGS = Number(process.env.SLIP_LEGS || 4);
 const SLIP_TARGET = Number(process.env.SLIP_TARGET_ODDS || 5);
+const SAFE_MIN = Number(process.env.SAFE_MIN_CHANCE || 80); // every free (safe) leg must be at least this likely, %
 const ODDS = process.env.ODDS_ENABLED !== 'false'; // bookmaker odds on by default
 const LEAGUES = { 2: 'Champions League', 39: 'Premier League', 140: 'LaLiga', 135: 'Serie A', 78: 'Bundesliga', 61: 'Ligue 1' };
 const LIVE = ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE', 'INT'];
@@ -88,14 +89,14 @@ function demoData() {
 }
 
 function toPick(f) {
-  const { xg, markets } = priceMarkets(f, f.bookOdds || {});
+  const { xg, markets, probs, marketBacked } = priceMarkets(f, f.bookOdds || {});
   // Main tip: the best bookmaker value if we have odds, otherwise the likeliest market that still pays 1.30+
   const playable = markets.filter((m) => m.odds >= 1.3 && m.probability >= MIN);
   if (!playable.length) return null;
   const withValue = playable.filter((m) => m.value != null && m.value > 0.03);
   const main = (withValue.length ? withValue.sort((a, b) => b.value - a.value) : playable.sort((a, b) => b.probability - a.probability))[0];
   return {
-    fixtureId: f.id, league: f.league, kickoff: f.kickoff, home: f.home, away: f.away, probs: f.probs, xg,
+    fixtureId: f.id, league: f.league, kickoff: f.kickoff, home: f.home, away: f.away, probs, xg, marketBacked,
     code: main.code, market: main.group, tip: main.label, probability: main.probability,
     fairOdds: main.fairOdds, bookOdds: main.bookOdds, bestBook: main.bestBook, books: main.books, odds: main.odds, value: main.value, markets,
   };
@@ -139,22 +140,49 @@ function buildSlip(picks) {
       }
     };
     pick(0, [], 1, new Set());
-    if (best && Math.abs(best.prod - SLIP_TARGET) < SLIP_TARGET * 0.12) {
-      const legs = best.chosen.sort((a, b) => a.g.kickoff.localeCompare(b.g.kickoff)).map(({ g, m }) => ({
-        fixtureId: g.fixtureId, league: g.league, kickoff: g.kickoff, home: g.home, away: g.away, probs: g.probs, xg: g.xg,
-        code: m.code, market: m.group, tip: m.label, probability: m.probability, odds: m.odds, fairOdds: m.fairOdds, bookOdds: m.bookOdds, bestBook: m.bestBook, books: m.books,
-        markets: g.markets, status: 'pending', score: null, minute: null,
-      }));
-      return {
-        id: 'slip-' + legs[0].kickoff.slice(0, 10) + '-' + legs.map((l) => l.fixtureId).join('').slice(-6),
-        createdAt: new Date().toISOString(), legs,
-        totalOdds: +legs.reduce((s, l) => s * l.odds, 1).toFixed(2),
-        chance: +(legs.reduce((s, l) => s * (l.probability / 100), 1) * 100).toFixed(1),
-        status: 'pending',
-      };
-    }
+    if (best && Math.abs(best.prod - SLIP_TARGET) < SLIP_TARGET * 0.12) return makeSlip(best.chosen, 'value');
   }
   return null;
+}
+
+// FREE "safe" slip: 4 different games, each leg at least SAFE_MIN % likely, chosen to maximise the
+// chance that all 4 win. Steadiest markets only (double chance, draw no bet, over 1.5, team to score,
+// under 3.5, match result for big favourites). Legs paying under 1.12 are skipped (too little value).
+const SAFE_MARKETS = new Set(['1', '2', '1X', 'X2', 'DNB1', 'DNB2', 'O1.5', 'U3.5', 'H0.5', 'A0.5', '12']);
+function buildSafeSlip(picks) {
+  const now = Date.now();
+  for (const hours of [30, 54, 78, 200]) {
+    const options = [];
+    for (const g of picks.filter((p) => new Date(p.kickoff) - now > 20 * 60e3 && new Date(p.kickoff) - now < hours * 3600e3)) {
+      const best = g.markets.filter((m) => SAFE_MARKETS.has(m.code) && m.probability >= SAFE_MIN && m.odds >= 1.12)
+        // market-backed chances first, then the likeliest; ties go to the better price
+        .sort((a, b) => (b.source !== 'model') - (a.source !== 'model') || b.probability - a.probability || b.odds - a.odds)[0];
+      if (best) options.push({ g, m: best });
+    }
+    if (options.length < SLIP_LEGS) continue;
+    // prefer market-backed legs and spread across leagues
+    options.sort((a, b) => (b.m.source !== 'model') - (a.m.source !== 'model') || b.m.probability - a.m.probability);
+    const chosen = [], leagues = {};
+    for (const o of options) { if ((leagues[o.g.league] || 0) >= 2) continue; chosen.push(o); leagues[o.g.league] = (leagues[o.g.league] || 0) + 1; if (chosen.length === SLIP_LEGS) break; }
+    for (const o of options) { if (chosen.length >= SLIP_LEGS) break; if (!chosen.includes(o)) chosen.push(o); }
+    return makeSlip(chosen, 'safe');
+  }
+  return null;
+}
+
+function makeSlip(chosen, kind) {
+  const legs = chosen.sort((a, b) => a.g.kickoff.localeCompare(b.g.kickoff)).map(({ g, m }) => ({
+    fixtureId: g.fixtureId, league: g.league, kickoff: g.kickoff, home: g.home, away: g.away, probs: g.probs, xg: g.xg,
+    code: m.code, market: m.group, tip: m.label, probability: m.probability, source: m.source, odds: m.odds, fairOdds: m.fairOdds, bookOdds: m.bookOdds, bestBook: m.bestBook, books: m.books,
+    markets: g.markets, status: 'pending', score: null, minute: null,
+  }));
+  return {
+    id: kind + '-' + legs[0].kickoff.slice(0, 10) + '-' + legs.map((l) => l.fixtureId).join('').slice(-6), kind,
+    createdAt: new Date().toISOString(), legs,
+    totalOdds: +legs.reduce((s, l) => s * l.odds, 1).toFixed(2),
+    chance: +(legs.reduce((s, l) => s * (l.probability / 100), 1) * 100).toFixed(1),
+    status: 'pending',
+  };
 }
 
 function slipStatus(slip) {
@@ -215,10 +243,10 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
   let publish = false;
 
   // 1) Live scores for the current free slip (cheap: one call)
-  let slip = state.slips.find(isOpen) || null;
+  for (const s of state.slips) if (!s.kind) s.kind = 'value';
   let justFinished = false;
-  if (slip) {
-    try { if (await updateSlipScores(slip)) { slip.status = slipStatus(slip); publish = true; justFinished = !isOpen(slip); } }
+  for (const open of state.slips.filter(isOpen)) {
+    try { if (await updateSlipScores(open)) { open.status = slipStatus(open); publish = true; if (!isOpen(open)) justFinished = true; } }
     catch (e) { console.warn('score update failed:', e.message); }
   }
 
@@ -253,13 +281,22 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
   }
 
   // 3) New free slip once the last one is finished (or none yet)
-  slip = state.slips.find(isOpen) || null;
-  if (!slip && picks) {
-    const fresh = buildSlip(picks);
-    if (fresh) { state.slips.unshift(fresh); slip = fresh; publish = true; }
+  // one open slip of each kind: free safe slip + premium bigger-odds slip
+  const used = new Set();
+  for (const [kind, build] of [['safe', buildSafeSlip], ['value', buildSlip]]) {
+    let cur = state.slips.find((s) => s.kind === kind && isOpen(s));
+    if (!cur && picks) {
+      const fresh = build(picks.filter((p) => !used.has(p.fixtureId)));
+      if (fresh) { state.slips.unshift(fresh); cur = fresh; publish = true; }
+    }
+    (cur?.legs || []).forEach((l) => used.add(l.fixtureId));
   }
   // keep showing the last finished slip (with its ticks) until a new one is ready
-  slip = slip || state.slips[0] || null;
+  const slip = state.slips.find((s) => s.kind === 'safe' && isOpen(s)) || state.slips.find((s) => s.kind === 'safe') || null;
+  const vslip = state.slips.find((s) => s.kind === 'value' && isOpen(s)) || state.slips.find((s) => s.kind === 'value') || null;
+  // the premium slip's tips stay hidden until kick-off of each game
+  const lockLeg = (l) => (new Date(l.kickoff) <= Date.now() || ['won', 'lost', 'void'].includes(l.status) ? l : { fixtureId: l.fixtureId, league: l.league, kickoff: l.kickoff, home: l.home, away: l.away, status: l.status, locked: true });
+  const premiumSlip = vslip && { ...vslip, legs: vslip.legs.map(lockLeg) };
   state.slips = state.slips.slice(0, 60);
 
   if (await updateFx(state)) publish = true;
@@ -268,11 +305,11 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
   // 4) Publish
   if (publish) {
     const source = data ? data.source : prevPicks?.source || 'demo';
-    const freeIds = new Set((slip?.legs || []).map((l) => l.fixtureId));
+    const freeIds = new Set([...(slip?.legs || []), ...(vslip?.legs || [])].map((l) => l.fixtureId));
     const listed = data ? picks : (prevPicks?.picks || []);
     const visible = listed.filter((p) => new Date(p.kickoff).getTime() > Date.now() - 2 * 3600e3 && !freeIds.has(p.fixtureId));
     write(path.join(OUT, 'picks.json'), {
-      updatedAt: new Date().toISOString(), source, error: null, pickOfTheDay: null, slip,
+      updatedAt: new Date().toISOString(), source, error: null, pickOfTheDay: null, slip, premiumSlip,
       picks: visible.map((p) => ({ fixtureId: p.fixtureId, league: p.league, kickoff: p.kickoff, home: p.home, away: p.away, locked: true })),
     });
     const settled = state.history.filter((h) => h.result === 'won' || h.result === 'lost').sort((a, b) => b.kickoff.localeCompare(a.kickoff));
@@ -282,14 +319,15 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
       record: {
         picks: settled.length, won: won.length, hitRate: settled.length ? Math.round((won.length / settled.length) * 100) : null,
         profitUnits: +(won.reduce((s, h) => s + (h.odds - 1), 0) - (settled.length - won.length)).toFixed(2),
-        slips: done.length, slipsWon: done.filter((s) => s.status === 'won').length,
+        slips: done.filter((s) => s.kind === 'safe').length, slipsWon: done.filter((s) => s.kind === 'safe' && s.status === 'won').length,
+        premiumSlips: done.filter((s) => s.kind === 'value').length, premiumSlipsWon: done.filter((s) => s.kind === 'value' && s.status === 'won').length,
       },
-      slips: state.slips.filter((s) => s !== slip).slice(0, 30),
+      slips: state.slips.filter((s) => s !== slip && !(s === vslip && isOpen(s))).slice(0, 30),
       settled: settled.slice(0, 50),
       recent: data ? data.recent.slice(0, 40) : read(path.join(OUT, 'results.json'), { recent: [] }).recent,
     });
   }
   write(STATE, state);
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `publish=${publish}\n`);
-  console.log(`publish=${publish} full=${!!data} slip=${slip ? slip.status + ' @' + slip.totalOdds : 'none'} api_calls=${calls}`);
+  console.log(`publish=${publish} full=${!!data} safe=${slip ? slip.status + ' @' + slip.totalOdds + ' ' + slip.chance + '%' : 'none'} premium=${vslip ? '@' + vslip.totalOdds : 'none'} api_calls=${calls}`);
 })();

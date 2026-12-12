@@ -141,8 +141,14 @@ function slipLeg(l) {
     ? h('span', { class: 'leg-score live' }, l.score ? `${l.score[0]}–${l.score[1]}` : 'Live', l.minute ? h('small', {}, ' ' + l.minute) : null)
     : (st === 'won' || st === 'lost') && l.score ? h('span', { class: 'leg-score' }, `FT ${l.score[0]}–${l.score[1]}`)
     : h('span', { class: 'small' }, when(l.kickoff));
+  if (l.locked) {
+    return h('a', { class: 'leg locked', href: '#premium' }, h('span', { class: 'leg-ic' }, icon('lock')),
+      h('span', { class: 'leg-main' }, h('span', { class: 'teamline' }, `${l.home} v ${l.away}`), h('span', { class: 'small' }, `${l.league} · tip unlocks with Premium`)),
+      h('span', { class: 'leg-side' }, right));
+  }
   return h('button', { class: 'leg ' + st, onclick: () => openMatch(l) }, ic,
-    h('span', { class: 'leg-main' }, h('span', { class: 'teamline' }, `${l.home} v ${l.away}`), h('span', { class: 'small' }, `${l.league} · ${l.market || 'Match result'}`), h('b', { style: 'font-size:14px' }, l.tip)),
+    h('span', { class: 'leg-main' }, h('span', { class: 'teamline' }, `${l.home} v ${l.away}`), h('span', { class: 'small' }, `${l.league} · ${l.market || 'Match result'}`), h('b', { style: 'font-size:14px' }, l.tip),
+      l.probability ? h('span', { class: 'leg-chance' }, h('span', { class: 'bar' }, h('i', { style: `width:${l.probability}%` })), h('span', {}, pct(l.probability) + ' chance')) : null),
     h('span', { class: 'leg-side' }, h('span', { class: 'odds' }, odds(l.odds)), l.bestBook ? h('span', { class: 'book' }, l.bestBook) : null, right));
 }
 
@@ -170,14 +176,21 @@ function slipCard(s, compact) {
     : s.status === 'lost' ? h('div', { class: 'slip-banner lost' }, icon('cross'), `Slip lost — ${won} of ${s.legs.length} correct`)
     : live ? h('div', { class: 'slip-banner live' }, h('span', { class: 'live-dot' }), `Live — ${won} of ${s.legs.length} won so far · updates automatically`)
     : null;
-  return h('section', { class: 'slip' + (compact ? ' compact' : ''), 'aria-label': 'Free slip' },
+  const premium = s.kind === 'value';
+  const hidden = s.legs.some((l) => l.locked);
+  return h('section', { class: 'slip' + (compact ? ' compact' : '') + (premium ? ' premium' : ''), 'aria-label': premium ? 'Premium slip' : 'Free safe slip' },
     h('div', { class: 'row' },
-      h('div', {}, h('span', { class: 'badge' }, `FREE SLIP · ${s.legs.length} GAMES`), compact ? h('div', { class: 'small', style: 'margin-top:6px' }, new Date(s.legs[0].kickoff).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })) : null),
+      h('div', {}, h('span', { class: 'badge' + (premium ? ' gold' : '') }, premium ? `PREMIUM · BIG ODDS · ${s.legs.length} GAMES` : `FREE SAFE SLIP · ${s.legs.length} GAMES`),
+        !compact && s.chance ? h('div', { class: 'chance-big' }, h('b', {}, '≈ ' + Math.round(s.chance) + '%'), h('span', { class: 'small' }, ` chance all ${s.legs.length} win`)) : null,
+        compact ? h('div', { class: 'small', style: 'margin-top:6px' }, new Date(s.legs[0].kickoff).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })) : null),
       h('div', { style: 'text-align:right' }, h('div', { class: 'small' }, 'Total odds'), h('div', { class: 'big-odds', style: 'font-size:28px' }, odds(s.totalOdds)))),
     banner,
     h('div', { class: 'legs' }, s.legs.map(slipLeg)),
-    compact ? null : stakeBox(s),
-    compact ? null : h('p', { class: 'small', style: 'margin:0' }, `${s.legs.some((l) => l.bestBook) ? 'Best odds across 1xBet, Bet365, Pinnacle, Betway and other major bookmakers. ' : 'Fair odds from our model — bookmaker odds appear once live data is on. '}Our model gives all ${s.legs.length} winning together about a ${Math.round(s.chance)}% chance. Every game is ticked ✓ or crossed ✗ here as soon as it ends.`));
+    compact || hidden ? null : stakeBox(s),
+    hidden && !compact ? h('a', { class: 'btn', href: '#premium', style: 'display:flex;align-items:center;justify-content:center' }, 'Unlock the big-odds slip') : null,
+    compact || hidden ? null : h('p', { class: 'small', style: 'margin:0' }, premium
+      ? `Bigger odds, bigger risk: about a ${Math.round(s.chance)}% chance all ${s.legs.length} win.`
+      : `Each leg is one of the most likely outcomes on the weekend's fixtures (at least ${s.legs.reduce((m, l) => Math.min(m, Math.round(l.probability)), 100)}% likely), using bookmaker-market probabilities with the margin removed where available. Even safe picks lose sometimes, and every game is ticked ✓ or crossed ✗ here as soon as it ends. ${s.legs.some((l) => l.bestBook) ? 'Best odds across 1xBet, Bet365, Pinnacle, Betway and others.' : 'Fair odds shown until bookmaker prices are on.'}`));
 }
 
 function pickCard(p) {
@@ -213,8 +226,9 @@ function renderPicks() {
   const lockedCount = d.picks.filter((p) => p.locked).length;
   const main = h('div', { class: 'stack' },
     h('div', {}, h('div', { class: 'eyebrow' }, h('span', { class: 'dot-live' }), d.source === 'demo' ? 'Real fixtures · saved snapshot' : 'Live fixtures · updated automatically'),
-      h('h1', {}, d.slip ? `Free ${d.slip.legs.length} games · odds ${odds(d.slip.totalOdds)}` : "Today's top picks")),
+      h('h1', {}, d.slip ? `Free safe slip · ${Math.round(d.slip.chance)}% chance` : "Today's top picks")),
     d.slip ? slipCard(d.slip) : null,
+    d.premiumSlip && !S.user?.premium ? slipCard(d.premiumSlip) : null,
     d.error && !d.picks.length ? h('div', { class: 'panel' }, 'Fixtures are refreshing — please check back in a few minutes.') : null,
     d.pickOfTheDay ? heroCard(d.pickOfTheDay) : null,
     list.length ? h('h2', {}, 'More predictions') : null,
@@ -290,12 +304,13 @@ function renderResults() {
   mount(h('div', { class: 'stack' },
     h('div', {}, h('div', { class: 'eyebrow' }, 'Fully transparent · every pick logged'), h('h1', {}, 'Results')),
     h('div', { class: 'stats' },
-      h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Free slips won'), h('b', {}, r.slips ? `${r.slipsWon} of ${r.slips}` : '—')),
+      h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Free safe slips won'), h('b', {}, r.slips ? `${r.slipsWon} of ${r.slips}` : '—')),
+      h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Premium slips won'), h('b', {}, r.premiumSlips ? `${r.premiumSlipsWon} of ${r.premiumSlips}` : '—')),
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Hit rate'), h('b', {}, r.hitRate == null ? '—' : r.hitRate + '%')),
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Picks settled'), h('b', {}, r.picks)),
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Won'), h('b', {}, r.won)),
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Profit (1 unit/pick)'), h('b', { style: `color:${r.profitUnits >= 0 ? 'var(--accent)' : 'var(--lost)'}` }, (r.profitUnits > 0 ? '+' : '') + r.profitUnits))),
-    (d.slips || []).length ? h('h2', {}, 'Past free slips') : null,
+    (d.slips || []).length ? h('h2', {}, 'Past slips') : null,
     (d.slips || []).length ? h('div', { class: 'grid' }, d.slips.map((s) => slipCard(s, true))) : null,
     h('h2', {}, 'Settled picks'), settled,
     leagues.length ? h('h2', {}, 'Latest full-time scores') : null,

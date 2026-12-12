@@ -14,7 +14,9 @@ A complete web service for daily football predictions with paid Premium access.
 The `site/` folder is a free edition published on GitHub Pages by `.github/workflows/site.yml`:
 
 - **All markets:** match result, double chance, draw no bet, total goals (1.5/2.5/3.5), both teams to score, team goals and combos — priced by a score model (`scripts/markets.js`) fitted to each match's win chances, with the best price across major bookmakers (1xBet, Bet365, Pinnacle, Betway, Bwin, Unibet, William Hill, Marathonbet, Betano and more, as carried by API-Football; on by default, `ODDS_ENABLED=false` turns it off). Every market is settled from the final score.
-- **Free slip:** 4 games from any market, total odds about 5 (set `SLIP_LEGS` / `SLIP_TARGET_ODDS`). A new slip is made once all 4 games have finished.
+- **Win chances:** anchored on bookmaker markets — margin removed (power method for 1X2, proportional for 2-way markets), Pinnacle first, else the median of books — blended 70/30 with the score model.
+- **Free safe slip:** 4 games, each leg at least 80% likely (`SAFE_MIN_CHANCE`), steadiest markets only, maximising the chance all 4 win.
+- **Premium big-odds slip:** 4 games from any market, total odds about 5 (set `SLIP_LEGS` / `SLIP_TARGET_ODDS`). A new slip is made once all 4 games have finished.
 - Every 15 minutes `scripts/update.js` checks the slip's games (one API call while they are on) and marks each ✓ or ✗ as soon as it ends. Fixtures and predictions are fully refreshed every 6 hours.
 - Without an `API_FOOTBALL_KEY` secret, it keeps showing the saved real fixtures (demo).
 - Add your key at **Settings → Secrets and variables → Actions → New repository secret**, named `API_FOOTBALL_KEY`. The site then updates by itself.

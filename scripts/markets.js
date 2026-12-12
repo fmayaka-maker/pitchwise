@@ -95,9 +95,48 @@ function collectBookOdds(bookmakers) {
   return byCode;
 }
 
+// ---------- market (bookmaker) probabilities ----------
+// Research basis: closing odds of sharp bookmakers (Pinnacle above all) are the most accurate public
+// football forecasts. We remove the bookmaker margin: power method for 3-way markets, proportional
+// (multiplicative) for 2-way markets, using Pinnacle when it prices the market, else the median of books.
+const SETS = [['1', 'X', '2'], ['O1.5', 'U1.5'], ['O2.5', 'U2.5'], ['O3.5', 'U3.5'], ['GG', 'NG'], ['DNB1', 'DNB2']];
+function devigPower(odds) {
+  const q = odds.map((o) => 1 / o);
+  let lo = 0.5, hi = 3;
+  for (let i = 0; i < 60; i++) { const k = (lo + hi) / 2; const s = q.reduce((t, x) => t + x ** k, 0); if (s > 1) lo = k; else hi = k; }
+  const k = (lo + hi) / 2; return q.map((x) => x ** k);
+}
+function devigMult(odds) { const q = odds.map((o) => 1 / o); const s = q.reduce((a, b) => a + b, 0); return q.map((x) => x / s); }
+const median = (a) => { const b = a.slice().sort((x, y) => x - y); const m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+
+function marketProbs(bookOdds) {
+  const out = {};
+  for (const set of SETS) {
+    const books = new Set(); set.forEach((c) => Object.keys(bookOdds[c] || {}).forEach((b) => books.add(b)));
+    const perBook = [];
+    for (const b of books) {
+      const odds = set.map((c) => bookOdds[c]?.[b]);
+      if (odds.every((o) => o > 1)) perBook.push({ b, p: set.length === 3 ? devigPower(odds) : devigMult(odds) });
+    }
+    if (!perBook.length) continue;
+    const pin = perBook.find((x) => x.b === 'Pinnacle');
+    const probs = pin ? pin.p : set.map((_, i) => median(perBook.map((x) => x.p[i])));
+    const norm = probs.reduce((a, b) => a + b, 0);
+    set.forEach((c, i) => { out[c] = probs[i] / norm; });
+    out._sources = (out._sources || 0) + perBook.length;
+    if (pin) out._pinnacle = true;
+  }
+  if (out['1'] != null) { out['1X'] = out['1'] + out.X; out.X2 = out.X + out['2']; out['12'] = out['1'] + out['2']; }
+  return out;
+}
+
 // All markets for one fixture, priced; probs = 1X2 percentages
 function priceMarkets(f, bookOdds = {}) {
   // bookOdds: { code: { bookmaker: odds } }
+  // Blend: 70% market consensus (when bookmakers price the market), 30% our score model
+  const mk = marketProbs(bookOdds || {});
+  const base = mk['1'] != null ? { home: (0.7 * mk['1'] + 0.3 * f.probs.home / 100) * 100, draw: (0.7 * mk.X + 0.3 * f.probs.draw / 100) * 100, away: (0.7 * mk['2'] + 0.3 * f.probs.away / 100) * 100 } : f.probs;
+  f = { ...f, probs: base };
   const xg = fitGoals(f.probs);
   const g = scoreGrid(xg.home, xg.away);
   const out = [];
@@ -106,14 +145,15 @@ function priceMarkets(f, bookOdds = {}) {
     if (d.code === '1') p = f.probs.home; else if (d.code === 'X') p = f.probs.draw; else if (d.code === '2') p = f.probs.away; // keep the source's own 1X2
     else if (d.code === '1X') p = f.probs.home + f.probs.draw; else if (d.code === 'X2') p = f.probs.away + f.probs.draw; else if (d.code === '12') p = f.probs.home + f.probs.away;
     else if (d.code === 'DNB1') p = (f.probs.home / (f.probs.home + f.probs.away)) * 100; else if (d.code === 'DNB2') p = (f.probs.away / (f.probs.home + f.probs.away)) * 100;
+    if (mk[d.code] != null && !['1', 'X', '2', '1X', 'X2', '12'].includes(d.code)) p = 0.7 * mk[d.code] * 100 + 0.3 * p; // 1X2 family already blended above
     p = Math.min(99, Math.max(1, p));
     const fair = +(100 / p).toFixed(2);
     const books = bookOdds[d.code] && typeof bookOdds[d.code] === 'object' ? bookOdds[d.code] : null;
     let bestBook = null, book = null;
     if (books) for (const [name, o] of Object.entries(books)) if (!book || o > book) { book = o; bestBook = name; }
-    out.push({ code: d.code, group: d.group, label: d.label, probability: +p.toFixed(1), fairOdds: fair, bookOdds: book, bestBook, books, odds: book || fair, value: book ? +((p / 100) * book - 1).toFixed(3) : null });
+    out.push({ code: d.code, group: d.group, label: d.label, probability: +p.toFixed(1), source: mk[d.code] != null ? (mk._pinnacle ? 'market+model (Pinnacle)' : 'market+model') : 'model', fairOdds: fair, bookOdds: book, bestBook, books, odds: book || fair, value: book ? +((p / 100) * book - 1).toFixed(3) : null });
   }
-  return { xg, markets: out };
+  return { xg, markets: out, probs: base, marketBacked: mk['1'] != null };
 }
 
 function settle(code, home, away, hg, ag) {
@@ -121,4 +161,4 @@ function settle(code, home, away, hg, ag) {
   return d ? d.settle(hg, ag) : 'void';
 }
 
-module.exports = { priceMarkets, settle, bookOddsMap, collectBookOdds, fitGoals, FEATURED };
+module.exports = { marketProbs, devigPower, priceMarkets, settle, bookOddsMap, collectBookOdds, fitGoals, FEATURED };

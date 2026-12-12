@@ -143,3 +143,10 @@ dialog::backdrop{background:rgba(3,6,10,.7)}
 .ret-main{display:block;font:700 24px var(--display);color:var(--accent)}
 .ret-other{display:flex;gap:10px;flex-wrap:wrap}
 @media (max-width:430px){.pill-premium span{display:none}.pill-premium{padding:0 12px}}
+.chance-big{margin-top:8px}.chance-big b{font:700 22px var(--display);color:var(--live)}
+.leg-chance{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--soft);margin-top:4px}
+.leg-chance .bar{max-width:90px;height:4px}.leg-chance .bar>i{background:var(--live)}
+.leg.locked{background:var(--card2);border-style:dashed}
+.slip.premium{border-color:#5A4A1A}
+.badge.gold{background:#F5C242;color:#1A1405}
+.stats{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
