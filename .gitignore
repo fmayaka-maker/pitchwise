@@ -1,5 +1,5 @@
 node_modules/
 .env
 data/*.db*
-data/history.json
-data/prediction-cache.json
+data/state.json
+site/data/

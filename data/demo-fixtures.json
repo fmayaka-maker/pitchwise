@@ -1,64 +1,663 @@
 {
-  "note": "Real fixtures and model win probabilities as of 8 Dec 2026, 15:09 EAT. Used only in demo mode (no API_FOOTBALL_KEY).",
-  "upcoming": [
-    { "id": 74166050, "league": "Champions League", "kickoff": "2026-12-08T17:45:00Z", "home": "Viking FK", "away": "Feyenoord", "probs": { "home": 43.9, "draw": 23.8, "away": 32.3 } },
-    { "id": 74166052, "league": "Champions League", "kickoff": "2026-12-08T17:45:00Z", "home": "Villarreal", "away": "Sabah", "probs": { "home": 83.6, "draw": 10.3, "away": 6.1 } },
-    { "id": 74166054, "league": "Champions League", "kickoff": "2026-12-08T20:00:00Z", "home": "AEK Athens", "away": "Galatasaray", "probs": { "home": 37.8, "draw": 26.7, "away": 35.5 } },
-    { "id": 74166056, "league": "Champions League", "kickoff": "2026-12-08T20:00:00Z", "home": "AS Roma", "away": "Sporting CP", "probs": { "home": 62.9, "draw": 19.8, "away": 17.3 } },
-    { "id": 74166058, "league": "Champions League", "kickoff": "2026-12-08T20:00:00Z", "home": "Aston Villa", "away": "Paris Saint-Germain", "probs": { "home": 27.8, "draw": 24.2, "away": 48.0 } },
-    { "id": 74166060, "league": "Champions League", "kickoff": "2026-12-08T20:00:00Z", "home": "FC Barcelona", "away": "Manchester City", "probs": { "home": 47.1, "draw": 22.7, "away": 30.2 } },
-    { "id": 74166062, "league": "Champions League", "kickoff": "2026-12-08T20:00:00Z", "home": "Bayern Munich", "away": "Slavia Prague", "probs": { "home": 80.7, "draw": 11.4, "away": 7.9 } },
-    { "id": 74166064, "league": "Champions League", "kickoff": "2026-12-08T20:00:00Z", "home": "Manchester United", "away": "RB Leipzig", "probs": { "home": 47.9, "draw": 22.5, "away": 29.6 } },
-    { "id": 74166066, "league": "Champions League", "kickoff": "2026-12-08T20:00:00Z", "home": "SSC Napoli", "away": "Club Brugge", "probs": { "home": 53.0, "draw": 22.2, "away": 24.8 } },
-    { "id": 74166068, "league": "Champions League", "kickoff": "2026-12-09T17:45:00Z", "home": "Real Betis", "away": "Como 1907", "probs": { "home": 37.1, "draw": 25.2, "away": 37.7 } },
-    { "id": 72478772, "league": "LaLiga", "kickoff": "2026-12-11T20:00:00Z", "home": "Elche CF", "away": "Sevilla FC", "probs": { "home": 27.3, "draw": 27.6, "away": 45.1 } },
-    { "id": 71945486, "league": "Serie A", "kickoff": "2026-12-11T19:45:00Z", "home": "Udinese", "away": "Frosinone", "probs": { "home": 30.4, "draw": 24.9, "away": 44.7 } },
-    { "id": 72513374, "league": "Bundesliga", "kickoff": "2026-12-11T19:30:00Z", "home": "Hamburger SV", "away": "Schalke 04", "probs": { "home": 40.6, "draw": 27.0, "away": 32.4 } },
-    { "id": 72036348, "league": "Ligue 1", "kickoff": "2026-12-11T19:45:00Z", "home": "AJ Auxerre", "away": "Toulouse FC", "probs": { "home": 23.3, "draw": 25.5, "away": 51.2 } },
-    { "id": 72221490, "league": "Premier League", "kickoff": "2026-12-12T15:00:00Z", "home": "Liverpool", "away": "Leeds United", "probs": { "home": 53.0, "draw": 24.6, "away": 22.4 } },
-    { "id": 72221488, "league": "Premier League", "kickoff": "2026-12-12T15:00:00Z", "home": "Ipswich Town", "away": "Newcastle United", "probs": { "home": 27.3, "draw": 26.0, "away": 46.7 } },
-    { "id": 72221492, "league": "Premier League", "kickoff": "2026-12-12T17:30:00Z", "home": "Manchester City", "away": "Chelsea", "probs": { "home": 62.3, "draw": 19.7, "away": 18.0 } },
-    { "id": 72478784, "league": "LaLiga", "kickoff": "2026-12-12T15:15:00Z", "home": "Villarreal", "away": "Rayo Vallecano", "probs": { "home": 58.5, "draw": 22.1, "away": 19.4 } },
-    { "id": 72478778, "league": "LaLiga", "kickoff": "2026-12-12T17:30:00Z", "home": "Malaga CF", "away": "FC Barcelona", "probs": { "home": 6.0, "draw": 9.7, "away": 84.3 } },
-    { "id": 72478768, "league": "LaLiga", "kickoff": "2026-12-12T20:00:00Z", "home": "Real Betis", "away": "Racing Santander", "probs": { "home": 69.4, "draw": 16.3, "away": 14.3 } },
-    { "id": 71945470, "league": "Serie A", "kickoff": "2026-12-12T19:45:00Z", "home": "Como 1907", "away": "Bologna", "probs": { "home": 60.9, "draw": 22.7, "away": 16.4 } },
-    { "id": 72513364, "league": "Bundesliga", "kickoff": "2026-12-12T14:30:00Z", "home": "Borussia Dortmund", "away": "FC Augsburg", "probs": { "home": 62.9, "draw": 19.3, "away": 17.8 } },
-    { "id": 72513366, "league": "Bundesliga", "kickoff": "2026-12-12T14:30:00Z", "home": "VfB Stuttgart", "away": "Union Berlin", "probs": { "home": 70.4, "draw": 16.5, "away": 13.1 } },
-    { "id": 72513376, "league": "Bundesliga", "kickoff": "2026-12-12T14:30:00Z", "home": "1. FC Cologne", "away": "RB Leipzig", "probs": { "home": 26.2, "draw": 22.3, "away": 51.5 } },
-    { "id": 72036360, "league": "Ligue 1", "kickoff": "2026-12-12T16:15:00Z", "home": "Paris Saint-Germain", "away": "Paris FC", "probs": { "home": 67.4, "draw": 18.1, "away": 14.5 } },
-    { "id": 72036350, "league": "Ligue 1", "kickoff": "2026-12-12T19:45:00Z", "home": "Stade Brest", "away": "ESTAC Troyes", "probs": { "home": 54.3, "draw": 24.9, "away": 20.8 } },
-    { "id": 72036346, "league": "Ligue 1", "kickoff": "2026-12-12T19:45:00Z", "home": "Angers SCO", "away": "Strasbourg", "probs": { "home": 23.8, "draw": 24.7, "away": 51.5 } },
-    { "id": 72221476, "league": "Premier League", "kickoff": "2026-12-13T14:00:00Z", "home": "Arsenal", "away": "AFC Bournemouth", "probs": { "home": 60.6, "draw": 22.3, "away": 17.1 } },
-    { "id": 72221478, "league": "Premier League", "kickoff": "2026-12-13T14:00:00Z", "home": "Brighton", "away": "Everton", "probs": { "home": 58.2, "draw": 22.9, "away": 18.9 } },
-    { "id": 72221480, "league": "Premier League", "kickoff": "2026-12-13T16:30:00Z", "home": "Coventry City", "away": "Aston Villa", "probs": { "home": 25.8, "draw": 24.8, "away": 49.4 } },
-    { "id": 72221482, "league": "Premier League", "kickoff": "2026-12-13T19:00:00Z", "home": "Crystal Palace", "away": "Manchester United", "probs": { "home": 29.0, "draw": 25.0, "away": 46.0 } },
-    { "id": 72478766, "league": "LaLiga", "kickoff": "2026-12-13T13:00:00Z", "home": "Atletico Madrid", "away": "Valencia", "probs": { "home": 72.8, "draw": 17.0, "away": 10.2 } },
-    { "id": 72478782, "league": "LaLiga", "kickoff": "2026-12-13T17:30:00Z", "home": "Real Sociedad", "away": "Getafe", "probs": { "home": 60.9, "draw": 22.3, "away": 16.8 } },
-    { "id": 72478780, "league": "LaLiga", "kickoff": "2026-12-13T20:00:00Z", "home": "Real Madrid", "away": "CA Osasuna", "probs": { "home": 84.3, "draw": 10.0, "away": 5.7 } },
-    { "id": 71945478, "league": "Serie A", "kickoff": "2026-12-13T11:30:00Z", "home": "Lazio", "away": "AS Roma", "probs": { "home": 27.1, "draw": 26.6, "away": 46.3 } },
-    { "id": 71945472, "league": "Serie A", "kickoff": "2026-12-13T14:00:00Z", "home": "Inter", "away": "Torino", "probs": { "home": 79.3, "draw": 12.8, "away": 7.9 } },
-    { "id": 71945484, "league": "Serie A", "kickoff": "2026-12-13T17:00:00Z", "home": "Parma", "away": "Fiorentina", "probs": { "home": 19.2, "draw": 23.2, "away": 57.6 } },
-    { "id": 71945482, "league": "Serie A", "kickoff": "2026-12-13T19:45:00Z", "home": "SSC Napoli", "away": "AC Milan", "probs": { "home": 41.5, "draw": 27.5, "away": 31.0 } },
-    { "id": 72513368, "league": "Bundesliga", "kickoff": "2026-12-13T16:30:00Z", "home": "TSG Hoffenheim", "away": "Bayern Munich", "probs": { "home": 18.8, "draw": 18.2, "away": 63.0 } },
-    { "id": 72513378, "league": "Bundesliga", "kickoff": "2026-12-13T18:30:00Z", "home": "Werder Bremen", "away": "Bayer Leverkusen", "probs": { "home": 25.8, "draw": 22.7, "away": 51.5 } },
-    { "id": 72036356, "league": "Ligue 1", "kickoff": "2026-12-13T19:45:00Z", "home": "Olympique Lyon", "away": "Olympique Marseille", "probs": { "home": 45.7, "draw": 25.7, "away": 28.6 } },
-    { "id": 71945466, "league": "Serie A", "kickoff": "2026-12-14T17:30:00Z", "home": "Atalanta", "away": "Genoa", "probs": { "home": 52.7, "draw": 24.6, "away": 22.7 } },
-    { "id": 71945476, "league": "Serie A", "kickoff": "2026-12-14T19:45:00Z", "home": "Juventus", "away": "AC Monza", "probs": { "home": 67.8, "draw": 19.3, "away": 12.9 } },
-    { "id": 75807060, "league": "Premier League", "kickoff": "2026-12-14T20:00:00Z", "home": "Hull City", "away": "Tottenham Hotspur", "probs": { "home": 20.9, "draw": 24.7, "away": 54.4 } }
-  ],
-  "recent": [
-    { "league": "Premier League", "date": "2026-12-05", "home": "Chelsea", "away": "Liverpool", "hg": 3, "ag": 0 },
-    { "league": "Premier League", "date": "2026-12-05", "home": "Manchester United", "away": "Coventry City", "hg": 3, "ag": 1 },
-    { "league": "Premier League", "date": "2026-12-05", "home": "Brentford", "away": "Manchester City", "hg": 1, "ag": 1 },
-    { "league": "Premier League", "date": "2026-12-06", "home": "Tottenham Hotspur", "away": "Arsenal", "hg": 1, "ag": 1 },
-    { "league": "LaLiga", "date": "2026-12-05", "home": "FC Barcelona", "away": "Celta Vigo", "hg": 4, "ag": 1 },
-    { "league": "LaLiga", "date": "2026-12-06", "home": "Athletic Bilbao", "away": "Real Madrid", "hg": 1, "ag": 1 },
-    { "league": "LaLiga", "date": "2026-12-06", "home": "Atletico Madrid", "away": "Real Betis", "hg": 5, "ag": 6 },
-    { "league": "Serie A", "date": "2026-12-04", "home": "Bologna", "away": "AS Roma", "hg": 1, "ag": 0 },
-    { "league": "Serie A", "date": "2026-12-06", "home": "Juventus", "away": "Udinese", "hg": 4, "ag": 0 },
-    { "league": "Bundesliga", "date": "2026-12-06", "home": "Schalke 04", "away": "Borussia Dortmund", "hg": 0, "ag": 1 },
-    { "league": "Bundesliga", "date": "2026-12-05", "home": "Bayer Leverkusen", "away": "Borussia Monchengladbach", "hg": 3, "ag": 1 },
-    { "league": "Ligue 1", "date": "2026-12-04", "home": "Toulouse FC", "away": "Paris Saint-Germain", "hg": 0, "ag": 2 },
-    { "league": "Ligue 1", "date": "2026-12-06", "home": "Olympique Marseille", "away": "OGC Nice", "hg": 1, "ag": 0 }
-  ]
+ "note": "Real fixtures and model win probabilities as of 12 Dec 2026, 07:05 EAT. Used only when no API_FOOTBALL_KEY is set.",
+ "upcoming": [
+  {
+   "id": 72221484,
+   "league": "Premier League",
+   "kickoff": "2026-12-12T15:00:00Z",
+   "home": "Fulham",
+   "away": "Brentford",
+   "probs": {
+    "home": 29.8,
+    "draw": 27.6,
+    "away": 42.6
+   }
+  },
+  {
+   "id": 72221488,
+   "league": "Premier League",
+   "kickoff": "2026-12-12T15:00:00Z",
+   "home": "Ipswich Town",
+   "away": "Newcastle United",
+   "probs": {
+    "home": 26.3,
+    "draw": 26.5,
+    "away": 47.2
+   }
+  },
+  {
+   "id": 72221490,
+   "league": "Premier League",
+   "kickoff": "2026-12-12T15:00:00Z",
+   "home": "Liverpool",
+   "away": "Leeds United",
+   "probs": {
+    "home": 48.8,
+    "draw": 25.8,
+    "away": 25.4
+   }
+  },
+  {
+   "id": 72221492,
+   "league": "Premier League",
+   "kickoff": "2026-12-12T17:30:00Z",
+   "home": "Manchester City",
+   "away": "Chelsea",
+   "probs": {
+    "home": 59.1,
+    "draw": 21.1,
+    "away": 19.8
+   }
+  },
+  {
+   "id": 72221476,
+   "league": "Premier League",
+   "kickoff": "2026-12-13T14:00:00Z",
+   "home": "Arsenal",
+   "away": "AFC Bournemouth",
+   "probs": {
+    "home": 59.7,
+    "draw": 22.8,
+    "away": 17.5
+   }
+  },
+  {
+   "id": 72221478,
+   "league": "Premier League",
+   "kickoff": "2026-12-13T14:00:00Z",
+   "home": "Brighton",
+   "away": "Everton",
+   "probs": {
+    "home": 56.1,
+    "draw": 23.7,
+    "away": 20.2
+   }
+  },
+  {
+   "id": 72221494,
+   "league": "Premier League",
+   "kickoff": "2026-12-13T14:00:00Z",
+   "home": "Sunderland",
+   "away": "Nottingham Forest",
+   "probs": {
+    "home": 25.2,
+    "draw": 30.4,
+    "away": 44.4
+   }
+  },
+  {
+   "id": 72221480,
+   "league": "Premier League",
+   "kickoff": "2026-12-13T16:30:00Z",
+   "home": "Coventry City",
+   "away": "Aston Villa",
+   "probs": {
+    "home": 26.3,
+    "draw": 25.7,
+    "away": 48.0
+   }
+  },
+  {
+   "id": 72221482,
+   "league": "Premier League",
+   "kickoff": "2026-12-13T19:00:00Z",
+   "home": "Crystal Palace",
+   "away": "Manchester United",
+   "probs": {
+    "home": 31.1,
+    "draw": 24.9,
+    "away": 44.0
+   }
+  },
+  {
+   "id": 75807060,
+   "league": "Premier League",
+   "kickoff": "2026-12-14T20:00:00Z",
+   "home": "Hull City",
+   "away": "Tottenham Hotspur",
+   "probs": {
+    "home": 21.1,
+    "draw": 25.7,
+    "away": 53.2
+   }
+  },
+  {
+   "id": 72478776,
+   "league": "LaLiga",
+   "kickoff": "2026-12-12T13:00:00Z",
+   "home": "Levante",
+   "away": "Deportivo Alaves",
+   "probs": {
+    "home": 34.8,
+    "draw": 28.2,
+    "away": 37.0
+   }
+  },
+  {
+   "id": 72478784,
+   "league": "LaLiga",
+   "kickoff": "2026-12-12T15:15:00Z",
+   "home": "Villarreal",
+   "away": "Rayo Vallecano",
+   "probs": {
+    "home": 59.2,
+    "draw": 21.9,
+    "away": 18.9
+   }
+  },
+  {
+   "id": 72478778,
+   "league": "LaLiga",
+   "kickoff": "2026-12-12T17:30:00Z",
+   "home": "Malaga CF",
+   "away": "FC Barcelona",
+   "probs": {
+    "home": 5.0,
+    "draw": 8.5,
+    "away": 86.5
+   }
+  },
+  {
+   "id": 72478768,
+   "league": "LaLiga",
+   "kickoff": "2026-12-12T20:00:00Z",
+   "home": "Real Betis",
+   "away": "Racing Santander",
+   "probs": {
+    "home": 64.9,
+    "draw": 17.8,
+    "away": 17.3
+   }
+  },
+  {
+   "id": 72478766,
+   "league": "LaLiga",
+   "kickoff": "2026-12-13T13:00:00Z",
+   "home": "Atletico Madrid",
+   "away": "Valencia",
+   "probs": {
+    "home": 72.6,
+    "draw": 17.0,
+    "away": 10.4
+   }
+  },
+  {
+   "id": 72478770,
+   "league": "LaLiga",
+   "kickoff": "2026-12-13T15:15:00Z",
+   "home": "Deportivo La Coruna",
+   "away": "Athletic Bilbao",
+   "probs": {
+    "home": 28.7,
+    "draw": 27.8,
+    "away": 43.5
+   }
+  },
+  {
+   "id": 72478782,
+   "league": "LaLiga",
+   "kickoff": "2026-12-13T17:30:00Z",
+   "home": "Real Sociedad",
+   "away": "Getafe",
+   "probs": {
+    "home": 62.5,
+    "draw": 21.7,
+    "away": 15.8
+   }
+  },
+  {
+   "id": 72478780,
+   "league": "LaLiga",
+   "kickoff": "2026-12-13T20:00:00Z",
+   "home": "Real Madrid",
+   "away": "CA Osasuna",
+   "probs": {
+    "home": 86.3,
+    "draw": 9.0,
+    "away": 4.7
+   }
+  },
+  {
+   "id": 72478774,
+   "league": "LaLiga",
+   "kickoff": "2026-12-14T20:00:00Z",
+   "home": "Espanyol",
+   "away": "Celta Vigo",
+   "probs": {
+    "home": 37.3,
+    "draw": 29.5,
+    "away": 33.2
+   }
+  },
+  {
+   "id": 71945468,
+   "league": "Serie A",
+   "kickoff": "2026-12-12T14:00:00Z",
+   "home": "Cagliari",
+   "away": "Venezia",
+   "probs": {
+    "home": 33.1,
+    "draw": 30.0,
+    "away": 36.9
+   }
+  },
+  {
+   "id": 71945480,
+   "league": "Serie A",
+   "kickoff": "2026-12-12T17:00:00Z",
+   "home": "Lecce",
+   "away": "Sassuolo",
+   "probs": {
+    "home": 35.7,
+    "draw": 27.6,
+    "away": 36.7
+   }
+  },
+  {
+   "id": 71945470,
+   "league": "Serie A",
+   "kickoff": "2026-12-12T19:45:00Z",
+   "home": "Como 1907",
+   "away": "Bologna",
+   "probs": {
+    "home": 60.5,
+    "draw": 22.9,
+    "away": 16.6
+   }
+  },
+  {
+   "id": 71945478,
+   "league": "Serie A",
+   "kickoff": "2026-12-13T11:30:00Z",
+   "home": "Lazio",
+   "away": "AS Roma",
+   "probs": {
+    "home": 27.0,
+    "draw": 26.1,
+    "away": 46.9
+   }
+  },
+  {
+   "id": 71945472,
+   "league": "Serie A",
+   "kickoff": "2026-12-13T14:00:00Z",
+   "home": "Inter",
+   "away": "Torino",
+   "probs": {
+    "home": 78.4,
+    "draw": 13.2,
+    "away": 8.4
+   }
+  },
+  {
+   "id": 71945484,
+   "league": "Serie A",
+   "kickoff": "2026-12-13T17:00:00Z",
+   "home": "Parma",
+   "away": "Fiorentina",
+   "probs": {
+    "home": 16.9,
+    "draw": 22.2,
+    "away": 60.9
+   }
+  },
+  {
+   "id": 71945482,
+   "league": "Serie A",
+   "kickoff": "2026-12-13T19:45:00Z",
+   "home": "SSC Napoli",
+   "away": "AC Milan",
+   "probs": {
+    "home": 41.1,
+    "draw": 27.7,
+    "away": 31.2
+   }
+  },
+  {
+   "id": 71945466,
+   "league": "Serie A",
+   "kickoff": "2026-12-14T17:30:00Z",
+   "home": "Atalanta",
+   "away": "Genoa",
+   "probs": {
+    "home": 51.6,
+    "draw": 24.7,
+    "away": 23.7
+   }
+  },
+  {
+   "id": 71945476,
+   "league": "Serie A",
+   "kickoff": "2026-12-14T19:45:00Z",
+   "home": "Juventus",
+   "away": "AC Monza",
+   "probs": {
+    "home": 69.4,
+    "draw": 18.6,
+    "away": 12.0
+   }
+  },
+  {
+   "id": 72513364,
+   "league": "Bundesliga",
+   "kickoff": "2026-12-12T14:30:00Z",
+   "home": "Borussia Dortmund",
+   "away": "FC Augsburg",
+   "probs": {
+    "home": 62.3,
+    "draw": 19.4,
+    "away": 18.3
+   }
+  },
+  {
+   "id": 72513366,
+   "league": "Bundesliga",
+   "kickoff": "2026-12-12T14:30:00Z",
+   "home": "VfB Stuttgart",
+   "away": "Union Berlin",
+   "probs": {
+    "home": 67.5,
+    "draw": 17.5,
+    "away": 15.0
+   }
+  },
+  {
+   "id": 72513376,
+   "league": "Bundesliga",
+   "kickoff": "2026-12-12T14:30:00Z",
+   "home": "1. FC Cologne",
+   "away": "RB Leipzig",
+   "probs": {
+    "home": 25.5,
+    "draw": 22.5,
+    "away": 52.0
+   }
+  },
+  {
+   "id": 72513380,
+   "league": "Bundesliga",
+   "kickoff": "2026-12-12T14:30:00Z",
+   "home": "SC Paderborn",
+   "away": "SV Elversberg",
+   "probs": {
+    "home": 39.8,
+    "draw": 25.1,
+    "away": 35.1
+   }
+  },
+  {
+   "id": 72513372,
+   "league": "Bundesliga",
+   "kickoff": "2026-12-12T17:30:00Z",
+   "home": "Borussia Monchengladbach",
+   "away": "Eintracht Frankfurt",
+   "probs": {
+    "home": 32.5,
+    "draw": 24.2,
+    "away": 43.3
+   }
+  },
+  {
+   "id": 72513370,
+   "league": "Bundesliga",
+   "kickoff": "2026-12-13T14:30:00Z",
+   "home": "FSV Mainz",
+   "away": "SC Freiburg",
+   "probs": {
+    "home": 39.9,
+    "draw": 26.8,
+    "away": 33.3
+   }
+  },
+  {
+   "id": 72513368,
+   "league": "Bundesliga",
+   "kickoff": "2026-12-13T16:30:00Z",
+   "home": "TSG Hoffenheim",
+   "away": "Bayern Munich",
+   "probs": {
+    "home": 25.2,
+    "draw": 21.9,
+    "away": 52.9
+   }
+  },
+  {
+   "id": 72513378,
+   "league": "Bundesliga",
+   "kickoff": "2026-12-13T18:30:00Z",
+   "home": "Werder Bremen",
+   "away": "Bayer Leverkusen",
+   "probs": {
+    "home": 25.7,
+    "draw": 22.3,
+    "away": 52.0
+   }
+  },
+  {
+   "id": 72036360,
+   "league": "Ligue 1",
+   "kickoff": "2026-12-12T16:15:00Z",
+   "home": "Paris Saint-Germain",
+   "away": "Paris FC",
+   "probs": {
+    "home": 66.2,
+    "draw": 18.6,
+    "away": 15.2
+   }
+  },
+  {
+   "id": 72036346,
+   "league": "Ligue 1",
+   "kickoff": "2026-12-12T19:45:00Z",
+   "home": "Angers SCO",
+   "away": "Strasbourg",
+   "probs": {
+    "home": 25.1,
+    "draw": 25.3,
+    "away": 49.6
+   }
+  },
+  {
+   "id": 72036350,
+   "league": "Ligue 1",
+   "kickoff": "2026-12-12T19:45:00Z",
+   "home": "Stade Brest",
+   "away": "ESTAC Troyes",
+   "probs": {
+    "home": 55.1,
+    "draw": 24.5,
+    "away": 20.4
+   }
+  },
+  {
+   "id": 72036352,
+   "league": "Ligue 1",
+   "kickoff": "2026-12-12T19:45:00Z",
+   "home": "Le Havre",
+   "away": "Le Mans FC",
+   "probs": {
+    "home": 34.4,
+    "draw": 28.3,
+    "away": 37.3
+   }
+  },
+  {
+   "id": 72036358,
+   "league": "Ligue 1",
+   "kickoff": "2026-12-12T19:45:00Z",
+   "home": "OGC Nice",
+   "away": "RC Lens",
+   "probs": {
+    "home": 41.0,
+    "draw": 25.6,
+    "away": 33.4
+   }
+  },
+  {
+   "id": 72036354,
+   "league": "Ligue 1",
+   "kickoff": "2026-12-13T14:00:00Z",
+   "home": "FC Lorient",
+   "away": "Lille OSC",
+   "probs": {
+    "home": 31.7,
+    "draw": 30.1,
+    "away": 38.2
+   }
+  },
+  {
+   "id": 72036362,
+   "league": "Ligue 1",
+   "kickoff": "2026-12-13T16:15:00Z",
+   "home": "Stade Rennais",
+   "away": "AS Monaco",
+   "probs": {
+    "home": 40.3,
+    "draw": 26.3,
+    "away": 33.4
+   }
+  },
+  {
+   "id": 72036356,
+   "league": "Ligue 1",
+   "kickoff": "2026-12-13T19:45:00Z",
+   "home": "Olympique Lyon",
+   "away": "Olympique Marseille",
+   "probs": {
+    "home": 43.4,
+    "draw": 26.3,
+    "away": 30.3
+   }
+  }
+ ],
+ "recent": [
+  {
+   "league": "Champions League",
+   "date": "2026-12-08",
+   "home": "AS Roma",
+   "away": "Sporting CP",
+   "hg": 0,
+   "ag": 0
+  },
+  {
+   "league": "Champions League",
+   "date": "2026-12-08",
+   "home": "FC Barcelona",
+   "away": "Manchester City",
+   "hg": 2,
+   "ag": 1
+  },
+  {
+   "league": "Champions League",
+   "date": "2026-12-08",
+   "home": "Bayern Munich",
+   "away": "Slavia Prague",
+   "hg": 3,
+   "ag": 5
+  },
+  {
+   "league": "Champions League",
+   "date": "2026-12-08",
+   "home": "SSC Napoli",
+   "away": "Club Brugge",
+   "hg": 2,
+   "ag": 1
+  },
+  {
+   "league": "Champions League",
+   "date": "2026-12-08",
+   "home": "Manchester United",
+   "away": "RB Leipzig",
+   "hg": 1,
+   "ag": 1
+  },
+  {
+   "league": "Champions League",
+   "date": "2026-12-08",
+   "home": "Aston Villa",
+   "away": "Paris Saint-Germain",
+   "hg": 1,
+   "ag": 1
+  },
+  {
+   "league": "Champions League",
+   "date": "2026-12-08",
+   "home": "Villarreal",
+   "away": "Sabah",
+   "hg": 4,
+   "ag": 2
+  },
+  {
+   "league": "Champions League",
+   "date": "2026-12-09",
+   "home": "Arsenal",
+   "away": "Real Madrid",
+   "hg": 2,
+   "ag": 4
+  },
+  {
+   "league": "Champions League",
+   "date": "2026-12-09",
+   "home": "Borussia Dortmund",
+   "away": "Inter",
+   "hg": 2,
+   "ag": 1
+  },
+  {
+   "league": "Champions League",
+   "date": "2026-12-09",
+   "home": "Liverpool",
+   "away": "FC Porto",
+   "hg": 1,
+   "ag": 2
+  },
+  {
+   "league": "LaLiga",
+   "date": "2026-12-11",
+   "home": "Elche CF",
+   "away": "Sevilla FC",
+   "hg": 0,
+   "ag": 0
+  },
+  {
+   "league": "Serie A",
+   "date": "2026-12-11",
+   "home": "Udinese",
+   "away": "Frosinone",
+   "hg": 2,
+   "ag": 3
+  },
+  {
+   "league": "Bundesliga",
+   "date": "2026-12-11",
+   "home": "Hamburger SV",
+   "away": "Schalke 04",
+   "hg": 1,
+   "ag": 3
+  },
+  {
+   "league": "Ligue 1",
+   "date": "2026-12-11",
+   "home": "AJ Auxerre",
+   "away": "Toulouse FC",
+   "hg": 1,
+   "ag": 1
+  },
+  {
+   "league": "Premier League",
+   "date": "2026-12-06",
+   "home": "Tottenham Hotspur",
+   "away": "Arsenal",
+   "hg": 1,
+   "ag": 1
+  },
+  {
+   "league": "Premier League",
+   "date": "2026-12-06",
+   "home": "Newcastle United",
+   "away": "Sunderland",
+   "hg": 0,
+   "ag": 1
+  }
+ ]
 }

@@ -13,10 +13,11 @@ A complete web service for daily football predictions with paid Premium access.
 
 The `site/` folder is a free edition published on GitHub Pages by `.github/workflows/site.yml`:
 
-- Every 6 hours (and on every push), `scripts/update.js` refreshes the fixtures and predictions and publishes the site.
+- **Free slip:** 4 games with total odds of about 5 (set `SLIP_LEGS` / `SLIP_TARGET_ODDS`). A new slip is made once all 4 games have finished.
+- Every 15 minutes `scripts/update.js` checks the slip's games (one API call while they are on) and marks each ✓ or ✗ as soon as it ends. Fixtures and predictions are fully refreshed every 6 hours.
 - Without an `API_FOOTBALL_KEY` secret, it keeps showing the saved real fixtures (demo).
 - Add your key at **Settings → Secrets and variables → Actions → New repository secret**, named `API_FOOTBALL_KEY`. The site then updates by itself.
-- Only free picks are published with their tips. Premium tips and the private track-record data never reach the public repo or the website.
+- Only the free slip is published with its tips. Premium tips and the private track-record data never reach the public repo or the website.
 - Payments need a server: the full service in `src/`, or serverless functions (as on Soko Plus).
 
 ## Run it on your computer (5 minutes)

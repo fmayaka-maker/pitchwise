@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '17 */6 * * *'   # every 6 hours
+    - cron: '*/15 * * * *'   # every 15 minutes: live ticks; full refresh every 6 hours
   workflow_dispatch:
 
 permissions:
@@ -18,6 +18,8 @@ concurrency:
 
 jobs:
   build:
+    # scheduled runs wait until the project is public (free GitHub Pages)
+    if: github.event_name != 'schedule' || github.event.repository.private == false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,13 +33,15 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: |
-            data/history.json
-            data/prediction-cache.json
+            data/state.json
+            site/data
           key: pitchwise-data-${{ github.run_id }}
           restore-keys: pitchwise-data-
 
-      - name: Refresh fixtures and predictions
+      - name: Refresh fixtures, predictions and live slip results
+        id: update
         env:
+          FORCE_FULL: ${{ github.event_name != 'schedule' }}
           API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
           ODDS_ENABLED: ${{ vars.ODDS_ENABLED }}
           FREE_PICKS: ${{ vars.FREE_PICKS }}
@@ -49,17 +53,22 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: |
-            data/history.json
-            data/prediction-cache.json
+            data/state.json
+            site/data
           key: pitchwise-data-${{ github.run_id }}
 
       - uses: actions/configure-pages@v5
+        if: steps.update.outputs.publish == 'true'
       - uses: actions/upload-pages-artifact@v3
+        if: steps.update.outputs.publish == 'true'
         with:
           path: site
+    outputs:
+      publish: ${{ steps.update.outputs.publish }}
 
   deploy:
     needs: build
+    if: needs.build.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

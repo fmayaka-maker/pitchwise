@@ -1,26 +1,33 @@
-// Refreshes the free website's data: site/data/picks.json and site/data/results.json.
-// Runs in GitHub Actions on a schedule. With no API_FOOTBALL_KEY it keeps the saved real fixtures (demo).
-// Premium tips are NEVER written to the public site before kick-off: locked picks carry teams and time only.
+// Refreshes the free website's data (site/data/*.json). Runs in GitHub Actions every 15 minutes.
+//  - Full refresh (fixtures + predictions) every 6 hours.
+//  - In between, if a game on the free slip is under way, one cheap API call updates its score and
+//    marks it ✓ or ✗ as soon as the result is in.
+// Free offer: a 4-game slip with total odds of about 5. Premium tips are never published before kick-off.
 const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'site', 'data');
-const HISTORY = path.join(ROOT, 'data', 'history.json'); // picks frozen at kick-off (public after kick-off)
-const CACHE = path.join(ROOT, 'data', 'prediction-cache.json');
+const STATE = path.join(ROOT, 'data', 'state.json'); // private: prediction cache, track record, timers
 const KEY = (process.env.API_FOOTBALL_KEY || '').trim();
-const FREE = Number(process.env.FREE_PICKS || 3);
+const FORCE = process.env.FORCE_FULL === 'true';
 const MIN = Number(process.env.MIN_CONFIDENCE || 45);
 const DAYS_AHEAD = Number(process.env.DAYS_AHEAD || 5);
-const RUN_EVERY_H = Number(process.env.RUN_EVERY_HOURS || 6);
+const FULL_EVERY_H = Number(process.env.FULL_EVERY_HOURS || 6);
+const SLIP_LEGS = Number(process.env.SLIP_LEGS || 4);
+const SLIP_TARGET = Number(process.env.SLIP_TARGET_ODDS || 5);
 const ODDS = process.env.ODDS_ENABLED === 'true';
 const LEAGUES = { 2: 'Champions League', 39: 'Premier League', 140: 'LaLiga', 135: 'Serie A', 78: 'Bundesliga', 61: 'Ligue 1' };
+const LIVE = ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE', 'INT'];
+const DONE = ['FT', 'AET', 'PEN'];
+const VOID = ['PST', 'CANC', 'ABD', 'AWD', 'WO'];
 
 const read = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 const write = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 1) + '\n'); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const day = (d) => d.toISOString().slice(0, 10);
 const pct = (s) => Number(String(s || '0').replace('%', '')) || 0;
+const outcomeOf = (hg, ag) => (hg > ag ? 'home' : hg < ag ? 'away' : 'draw');
 
 let calls = 0;
 async function api(p, params) {
@@ -35,21 +42,20 @@ async function api(p, params) {
   return j.response || [];
 }
 
-async function live() {
+// ---------- fixtures + predictions ----------
+async function liveData(state) {
   const now = new Date();
   const upcoming = [], recent = [];
-  // One call per date covers every league (keeps within the free plan's 100 calls a day)
-  for (let i = -2; i <= DAYS_AHEAD; i++) {
-    const d = new Date(now.getTime() + i * 864e5);
-    for (const f of await api('/fixtures', { date: day(d), timezone: 'UTC' })) {
+  for (let i = -2; i <= DAYS_AHEAD; i++) { // one call per date covers all leagues
+    for (const f of await api('/fixtures', { date: day(new Date(now.getTime() + i * 864e5)), timezone: 'UTC' })) {
       const league = LEAGUES[f.league.id];
       if (!league) continue;
       const s = f.fixture.status.short;
       if (['NS', 'TBD'].includes(s) && new Date(f.fixture.date) > now) upcoming.push({ id: f.fixture.id, league, kickoff: f.fixture.date, home: f.teams.home.name, away: f.teams.away.name });
-      if (['FT', 'AET', 'PEN'].includes(s)) recent.push({ id: f.fixture.id, league, date: f.fixture.date.slice(0, 10), home: f.teams.home.name, away: f.teams.away.name, hg: f.goals.home, ag: f.goals.away });
+      if (DONE.includes(s)) recent.push({ id: f.fixture.id, league, date: f.fixture.date.slice(0, 10), home: f.teams.home.name, away: f.teams.away.name, hg: f.goals.home, ag: f.goals.away });
     }
   }
-  const cache = read(CACHE, {});
+  const cache = state.cache || {};
   for (const f of upcoming) {
     const c = cache[f.id];
     const soon = new Date(f.kickoff) - now < 8 * 3600e3;
@@ -70,16 +76,15 @@ async function live() {
     f.probs = cache[f.id]?.probs;
     f.bookOdds = cache[f.id]?.bookOdds;
   }
-  // forget cache entries for games already played
   for (const id of Object.keys(cache)) if (!upcoming.find((f) => String(f.id) === id)) delete cache[id];
-  write(CACHE, cache);
+  state.cache = cache;
   recent.sort((a, b) => b.date.localeCompare(a.date));
   return { upcoming: upcoming.filter((f) => f.probs), recent, source: 'live' };
 }
 
-function demo() {
+function demoData() {
   const d = read(path.join(ROOT, 'data', 'demo-fixtures.json'), { upcoming: [], recent: [] });
-  return { upcoming: d.upcoming.filter((f) => new Date(f.kickoff) > Date.now() - 2 * 3600e3), recent: d.recent, source: 'demo' };
+  return { upcoming: d.upcoming.filter((f) => new Date(f.kickoff) > Date.now()), recent: d.recent, source: 'demo' };
 }
 
 function toPick(f) {
@@ -98,49 +103,155 @@ function toPick(f) {
   };
 }
 
-(async () => {
-  let data;
-  try { data = KEY ? await live() : demo(); }
-  catch (e) { console.error('Live update failed, keeping current site data:', e.message); process.exit(0); }
-
+// ---------- the free slip ----------
+// 4 games, total odds as close as possible to the target (just above it), preferring games that
+// finish soonest and the most even legs (no single long shot).
+function buildSlip(picks) {
   const now = Date.now();
-  const picks = data.upcoming.map(toPick).filter(Boolean).sort((a, b) => a.kickoff.localeCompare(b.kickoff));
+  for (const hours of [30, 54, 78, 200]) {
+    const pool = picks.filter((p) => new Date(p.kickoff) - now > 20 * 60e3 && new Date(p.kickoff) - now < hours * 3600e3 && p.odds >= 1.12 && p.odds <= 2.4).slice(0, 40);
+    if (pool.length < SLIP_LEGS) continue;
+    let best = null;
+    const pick = (start, chosen, prod) => {
+      if (chosen.length === SLIP_LEGS) {
+        const miss = prod >= SLIP_TARGET ? prod - SLIP_TARGET : (SLIP_TARGET - prod) * 1.5;
+        const spread = Math.max(...chosen.map((c) => c.odds)) - Math.min(...chosen.map((c) => c.odds));
+        const score = miss + spread * 0.15;
+        if (!best || score < best.score) best = { score, legs: chosen.slice(), prod };
+        return;
+      }
+      for (let i = start; i < pool.length; i++) { chosen.push(pool[i]); pick(i + 1, chosen, prod * pool[i].odds); chosen.pop(); }
+    };
+    pick(0, [], 1);
+    if (best && Math.abs(best.prod - SLIP_TARGET) < SLIP_TARGET * 0.3) {
+      const legs = best.legs.sort((a, b) => a.kickoff.localeCompare(b.kickoff)).map((p) => ({
+        fixtureId: p.fixtureId, league: p.league, kickoff: p.kickoff, home: p.home, away: p.away, probs: p.probs,
+        outcome: p.outcome, tip: p.tip, probability: p.probability, odds: p.odds, fairOdds: p.fairOdds, bookOdds: p.bookOdds,
+        doubleChance: p.doubleChance, status: 'pending', score: null, minute: null,
+      }));
+      return {
+        id: 'slip-' + legs[0].kickoff.slice(0, 10) + '-' + legs.map((l) => l.fixtureId).join('').slice(-6),
+        createdAt: new Date().toISOString(), legs,
+        totalOdds: +legs.reduce((s, l) => s * l.odds, 1).toFixed(2),
+        chance: +(legs.reduce((s, l) => s * (l.probability / 100), 1) * 100).toFixed(1),
+        status: 'pending',
+      };
+    }
+  }
+  return null;
+}
 
-  // Pick of the Day + free picks
-  const soon = picks.filter((p) => new Date(p.kickoff) - now < 36 * 3600e3);
-  const pool = soon.length ? soon : picks;
-  const decent = pool.filter((p) => p.odds >= 1.45);
-  const potd = (decent.length ? decent : pool).slice().sort((a, b) => b.probability - a.probability)[0] || null;
-  const free = new Set(potd ? [potd.fixtureId] : []);
-  picks.slice().sort((a, b) => b.probability - a.probability).forEach((p) => { if (free.size < FREE) free.add(p.fixtureId); });
+function slipStatus(slip) {
+  const st = slip.legs.map((l) => l.status);
+  if (st.includes('lost')) return 'lost';
+  if (st.every((s) => s === 'won' || s === 'void')) return st.every((s) => s === 'void') ? 'void' : 'won';
+  if (st.some((s) => s === 'live' || s === 'won')) return 'live';
+  return 'pending';
+}
 
-  // Track record: freeze every pick that kicks off before the next run, then settle finished games
-  const history = read(HISTORY, []);
-  if (data.source === 'live') {
-    for (const p of picks) {
-      if (new Date(p.kickoff) - now <= (RUN_EVERY_H + 1) * 3600e3 && !history.find((h) => h.fixtureId === p.fixtureId)) {
-        history.push({ fixtureId: p.fixtureId, league: p.league, kickoff: p.kickoff, home: p.home, away: p.away, outcome: p.outcome, tip: p.tip, probability: p.probability, odds: p.odds, result: null });
+// Apply a fixture's current state to a slip leg; returns true if anything changed
+function applyToLeg(leg, f) {
+  const s = f.fixture.status.short;
+  const before = JSON.stringify([leg.status, leg.score, leg.minute]);
+  const hg = f.goals.home, ag = f.goals.away;
+  if (DONE.includes(s) && hg != null) { leg.status = outcomeOf(hg, ag) === leg.outcome ? 'won' : 'lost'; leg.score = [hg, ag]; leg.minute = null; }
+  else if (LIVE.includes(s)) { leg.status = 'live'; leg.score = [hg ?? 0, ag ?? 0]; leg.minute = s === 'HT' ? 'HT' : (f.fixture.status.elapsed ? f.fixture.status.elapsed + "'" : 'Live'); }
+  else if (VOID.includes(s)) { leg.status = 'void'; leg.minute = null; }
+  return JSON.stringify([leg.status, leg.score, leg.minute]) !== before;
+}
+
+async function updateSlipScores(slip) {
+  const open = slip.legs.filter((l) => !['won', 'lost', 'void'].includes(l.status) && new Date(l.kickoff) <= Date.now());
+  if (!open.length || !KEY) return false;
+  let changed = false;
+  for (const f of await api('/fixtures', { ids: open.map((l) => l.fixtureId).join('-') })) {
+    const leg = slip.legs.find((l) => l.fixtureId === f.fixture.id);
+    if (leg && applyToLeg(leg, f)) changed = true;
+  }
+  return changed;
+}
+
+// ---------- main ----------
+const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.status));
+
+(async () => {
+  const state = read(STATE, { cache: {}, history: [], slips: [], lastFull: 0 });
+  const prevPicks = read(path.join(OUT, 'picks.json'), null);
+  let publish = false;
+
+  // 1) Live scores for the current free slip (cheap: one call)
+  let slip = state.slips.find(isOpen) || null;
+  let justFinished = false;
+  if (slip) {
+    try { if (await updateSlipScores(slip)) { slip.status = slipStatus(slip); publish = true; justFinished = !isOpen(slip); } }
+    catch (e) { console.warn('score update failed:', e.message); }
+  }
+
+  // 2) Full refresh when due
+  const full = FORCE || justFinished || !prevPicks || Date.now() - (state.lastFull || 0) > FULL_EVERY_H * 3600e3;
+  let picks = null, data = null;
+  if (full) {
+    try { data = KEY ? await liveData(state) : demoData(); }
+    catch (e) { console.error('Full refresh failed, keeping current data:', e.message); }
+  }
+  if (data) {
+    state.lastFull = Date.now();
+    picks = data.upcoming.map(toPick).filter(Boolean).sort((a, b) => a.kickoff.localeCompare(b.kickoff));
+
+    // settle the per-pick track record (frozen at kick-off)
+    if (data.source === 'live') {
+      for (const p of picks) {
+        if (new Date(p.kickoff) - Date.now() <= (FULL_EVERY_H + 1) * 3600e3 && !state.history.find((h) => h.fixtureId === p.fixtureId)) {
+          state.history.push({ fixtureId: p.fixtureId, league: p.league, kickoff: p.kickoff, home: p.home, away: p.away, outcome: p.outcome, tip: p.tip, probability: p.probability, odds: p.odds, result: null });
+        }
+      }
+      for (const r of data.recent) {
+        const h = state.history.find((x) => x.fixtureId === r.id && !x.result);
+        if (h && r.hg != null) Object.assign(h, { result: outcomeOf(r.hg, r.ag) === h.outcome ? 'won' : 'lost', home_goals: r.hg, away_goals: r.ag });
+        // also settle slip legs from full results, in case a quick check was missed
+        for (const s of state.slips) for (const l of s.legs) if (l.fixtureId === r.id && !['won', 'lost'].includes(l.status) && r.hg != null) {
+          l.status = outcomeOf(r.hg, r.ag) === l.outcome ? 'won' : 'lost'; l.score = [r.hg, r.ag]; l.minute = null; s.status = slipStatus(s);
+        }
       }
     }
-    for (const r of data.recent) {
-      const h = history.find((x) => x.fixtureId === r.id && !x.result);
-      if (!h || r.hg == null) continue;
-      const actual = r.hg > r.ag ? 'home' : r.hg < r.ag ? 'away' : 'draw';
-      Object.assign(h, { result: actual === h.outcome ? 'won' : 'lost', home_goals: r.hg, away_goals: r.ag });
-    }
-    write(HISTORY, history);
+    publish = true;
   }
-  const settled = history.filter((h) => h.result).sort((a, b) => b.kickoff.localeCompare(a.kickoff));
-  const won = settled.filter((h) => h.result === 'won');
-  const profit = won.reduce((s, h) => s + (h.odds - 1), 0) - (settled.length - won.length);
 
-  write(path.join(OUT, 'picks.json'), {
-    updatedAt: new Date().toISOString(), source: data.source, error: null, pickOfTheDay: potd,
-    picks: picks.map((p) => (free.has(p.fixtureId) ? { ...p, free: true } : { fixtureId: p.fixtureId, league: p.league, kickoff: p.kickoff, home: p.home, away: p.away, locked: true })),
-  });
-  write(path.join(OUT, 'results.json'), {
-    record: { picks: settled.length, won: won.length, hitRate: settled.length ? Math.round((won.length / settled.length) * 100) : null, profitUnits: +profit.toFixed(2) },
-    settled: settled.slice(0, 50), recent: data.recent.slice(0, 40),
-  });
-  console.log(`${data.source}: ${picks.length} picks (${free.size} free), ${settled.length} settled, ${calls} API calls`);
+  // 3) New free slip once the last one is finished (or none yet)
+  slip = state.slips.find(isOpen) || null;
+  if (!slip && picks) {
+    const fresh = buildSlip(picks);
+    if (fresh) { state.slips.unshift(fresh); slip = fresh; publish = true; }
+  }
+  // keep showing the last finished slip (with its ticks) until a new one is ready
+  slip = slip || state.slips[0] || null;
+  state.slips = state.slips.slice(0, 60);
+
+  // 4) Publish
+  if (publish) {
+    const source = data ? data.source : prevPicks?.source || 'demo';
+    const freeIds = new Set((slip?.legs || []).map((l) => l.fixtureId));
+    const listed = data ? picks : (prevPicks?.picks || []);
+    const visible = listed.filter((p) => new Date(p.kickoff).getTime() > Date.now() - 2 * 3600e3 && !freeIds.has(p.fixtureId));
+    write(path.join(OUT, 'picks.json'), {
+      updatedAt: new Date().toISOString(), source, error: null, pickOfTheDay: null, slip,
+      picks: visible.map((p) => ({ fixtureId: p.fixtureId, league: p.league, kickoff: p.kickoff, home: p.home, away: p.away, locked: true })),
+    });
+    const settled = state.history.filter((h) => h.result).sort((a, b) => b.kickoff.localeCompare(a.kickoff));
+    const won = settled.filter((h) => h.result === 'won');
+    const done = state.slips.filter((s) => ['won', 'lost'].includes(s.status));
+    write(path.join(OUT, 'results.json'), {
+      record: {
+        picks: settled.length, won: won.length, hitRate: settled.length ? Math.round((won.length / settled.length) * 100) : null,
+        profitUnits: +(won.reduce((s, h) => s + (h.odds - 1), 0) - (settled.length - won.length)).toFixed(2),
+        slips: done.length, slipsWon: done.filter((s) => s.status === 'won').length,
+      },
+      slips: state.slips.filter((s) => s !== slip).slice(0, 30),
+      settled: settled.slice(0, 50),
+      recent: data ? data.recent.slice(0, 40) : read(path.join(OUT, 'results.json'), { recent: [] }).recent,
+    });
+  }
+  write(STATE, state);
+  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `publish=${publish}\n`);
+  console.log(`publish=${publish} full=${!!data} slip=${slip ? slip.status + ' @' + slip.totalOdds : 'none'} api_calls=${calls}`);
 })();

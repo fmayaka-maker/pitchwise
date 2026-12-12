@@ -8,7 +8,7 @@
     const u = String(url);
     if (!u.startsWith('/api/')) return real(url, opts);
     const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-    if (files[u]) { const r = await real(files[u] + '?t=' + Math.floor(Date.now() / 6e5), { cache: 'no-store' }); const d = await r.json(); return json(u === '/api/picks' ? { ...d, user: null } : d); }
+    if (files[u]) { const r = await real(files[u] + '?t=' + Math.floor(Date.now() / 6e4), { cache: 'no-store' }); const d = await r.json(); return json(u === '/api/picks' ? { ...d, user: null } : d); }
     if (u === '/api/plans') return json({ plans: PLANS, methods: { mpesa: false, card: false, demo: false } });
     if (u === '/api/me') return json({ user: null });
     return json({ error: 'Accounts and payments open soon.' }, 503);
@@ -107,6 +107,44 @@ function heroCard(p) {
       h('div', { style: 'text-align:right' }, h('div', { class: 'small' }, 'Win chance ' + pct(p.probability)), h('div', { class: 'big-odds' }, '@ ' + odds(p.odds)))));
 }
 
+const LEG_ICON = {
+  won: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>',
+  lost: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  void: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 12h12"/></svg>',
+  pending: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  live: '<span class="live-dot" aria-hidden="true"></span>',
+};
+const LEG_LABEL = { won: 'Won', lost: 'Lost', void: 'Void (stake returned)', pending: 'Not started', live: 'Live' };
+function legStatus(l) { return l.status === 'pending' && new Date(l.kickoff) <= new Date() ? 'live' : l.status; }
+
+function slipLeg(l) {
+  const st = legStatus(l);
+  const ic = h('span', { class: 'leg-ic ' + st, 'aria-label': LEG_LABEL[st] }); ic.innerHTML = LEG_ICON[st];
+  const right = st === 'live'
+    ? h('span', { class: 'leg-score live' }, l.score ? `${l.score[0]}–${l.score[1]}` : 'Live', l.minute ? h('small', {}, ' ' + l.minute) : null)
+    : (st === 'won' || st === 'lost') && l.score ? h('span', { class: 'leg-score' }, `FT ${l.score[0]}–${l.score[1]}`)
+    : h('span', { class: 'small' }, when(l.kickoff));
+  return h('button', { class: 'leg ' + st, onclick: () => openMatch(l) }, ic,
+    h('span', { class: 'leg-main' }, h('span', { class: 'teamline' }, `${l.home} v ${l.away}`), h('span', { class: 'small' }, `${l.league} · `, h('b', { style: 'color:var(--text)' }, l.tip))),
+    h('span', { class: 'leg-side' }, h('span', { class: 'odds' }, odds(l.odds)), right));
+}
+
+function slipCard(s, compact) {
+  const won = s.legs.filter((l) => l.status === 'won').length;
+  const live = s.legs.some((l) => legStatus(l) === 'live');
+  const banner = s.status === 'won' ? h('div', { class: 'slip-banner won' }, icon('check'), `Slip won — all ${s.legs.length} correct at odds ${odds(s.totalOdds)}`)
+    : s.status === 'lost' ? h('div', { class: 'slip-banner lost' }, icon('cross'), `Slip lost — ${won} of ${s.legs.length} correct`)
+    : live ? h('div', { class: 'slip-banner live' }, h('span', { class: 'live-dot' }), `Live — ${won} of ${s.legs.length} won so far · updates automatically`)
+    : null;
+  return h('section', { class: 'slip' + (compact ? ' compact' : ''), 'aria-label': 'Free slip' },
+    h('div', { class: 'row' },
+      h('div', {}, h('span', { class: 'badge' }, `FREE SLIP · ${s.legs.length} GAMES`), compact ? h('div', { class: 'small', style: 'margin-top:6px' }, new Date(s.legs[0].kickoff).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })) : null),
+      h('div', { style: 'text-align:right' }, h('div', { class: 'small' }, 'Total odds'), h('div', { class: 'big-odds', style: 'font-size:28px' }, odds(s.totalOdds)))),
+    banner,
+    h('div', { class: 'legs' }, s.legs.map(slipLeg)),
+    compact ? null : h('p', { class: 'small', style: 'margin:0' }, `Our model gives all ${s.legs.length} winning together about a ${Math.round(s.chance)}% chance — every game is ticked ✓ or crossed ✗ here as soon as it ends.`));
+}
+
 function pickCard(p) {
   const teams = h('div', { class: 'teams' },
     h('div', { class: 'teamline' }, h('span', { class: 'tdot', style: `background:${teamColor(p.home)}` }), p.home),
@@ -139,13 +177,15 @@ function renderPicks() {
     LEAGUES.map((l) => h('button', { class: 'chip', role: 'tab', 'aria-selected': String(l === S.league), onclick: () => { S.league = l; renderPicks(); } }, l)));
   const lockedCount = d.picks.filter((p) => p.locked).length;
   const main = h('div', { class: 'stack' },
-    h('div', {}, h('div', { class: 'eyebrow' }, h('span', { class: 'dot-live' }), d.source === 'demo' ? 'Real fixtures · demo snapshot' : 'Live fixtures · updated automatically'),
-      h('h1', {}, "Today's top picks")),
+    h('div', {}, h('div', { class: 'eyebrow' }, h('span', { class: 'dot-live' }), d.source === 'demo' ? 'Real fixtures · saved snapshot' : 'Live fixtures · updated automatically'),
+      h('h1', {}, d.slip ? `Free ${d.slip.legs.length} games · odds ${odds(d.slip.totalOdds)}` : "Today's top picks")),
+    d.slip ? slipCard(d.slip) : null,
     d.error && !d.picks.length ? h('div', { class: 'panel' }, 'Fixtures are refreshing — please check back in a few minutes.') : null,
     d.pickOfTheDay ? heroCard(d.pickOfTheDay) : null,
-    chips,
-    list.length ? h('div', { class: 'grid' }, list.map(pickCard)) : h('div', { class: 'panel small' }, 'No confident picks for this league in the next few days.'),
-    lockedCount && !S.user?.premium ? h('a', { class: 'btn ghost', href: '#premium', style: 'display:flex;align-items:center;justify-content:center' }, `Unlock ${lockedCount} more picks`) : null);
+    list.length ? h('h2', {}, 'More predictions') : null,
+    list.length ? chips : null,
+    list.length ? h('div', { class: 'grid' }, list.map(pickCard)) : d.picks.length ? h('div', { class: 'panel small' }, 'No more predictions for this league in the next few days.') : null,
+    lockedCount && !S.user?.premium ? h('a', { class: 'btn ghost', href: '#premium', style: 'display:flex;align-items:center;justify-content:center' }, `Unlock ${lockedCount} more predictions with Premium`) : null);
   mount(h('div', { class: 'layout' }, main, h('aside', { class: 'stack' }, promoPanel())));
 }
 
@@ -189,10 +229,13 @@ function renderResults() {
   mount(h('div', { class: 'stack' },
     h('div', {}, h('div', { class: 'eyebrow' }, 'Fully transparent · every pick logged'), h('h1', {}, 'Results')),
     h('div', { class: 'stats' },
+      h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Free slips won'), h('b', {}, r.slips ? `${r.slipsWon} of ${r.slips}` : '—')),
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Hit rate'), h('b', {}, r.hitRate == null ? '—' : r.hitRate + '%')),
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Picks settled'), h('b', {}, r.picks)),
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Won'), h('b', {}, r.won)),
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Profit (1 unit/pick)'), h('b', { style: `color:${r.profitUnits >= 0 ? 'var(--accent)' : 'var(--lost)'}` }, (r.profitUnits > 0 ? '+' : '') + r.profitUnits))),
+    (d.slips || []).length ? h('h2', {}, 'Past free slips') : null,
+    (d.slips || []).length ? h('div', { class: 'grid' }, d.slips.map((s) => slipCard(s, true))) : null,
     h('h2', {}, 'Settled picks'), settled,
     leagues.length ? h('h2', {}, 'Latest full-time scores') : null,
     leagues.length ? h('div', { class: 'chips', role: 'tablist' }, leagues.map((l) => h('button', { class: 'chip', role: 'tab', 'aria-selected': String(l === S.resultsLeague), onclick: () => { S.resultsLeague = l; renderResults(); } }, l))) : null,
@@ -341,5 +384,12 @@ window.addEventListener('hashchange', route);
     try { await loadPicks(); toast('Confirming your payment…'); await waitForPayment(paid); } catch (e) { /* ignore */ }
   }
   route();
-  setInterval(async () => { try { await loadPicks(); if ((location.hash || '#picks') === '#picks') renderPicks(); } catch (e) {} }, 5 * 60e3);
+  let last = Date.now();
+  setInterval(async () => {
+    const s = S.picks?.slip;
+    const busy = s && s.legs.some((l) => legStatus(l) === 'live');
+    if (Date.now() - last < (busy ? 60e3 : 5 * 60e3) || document.hidden) return;
+    last = Date.now();
+    try { await loadPicks(); if ((location.hash || '#picks') === '#picks') renderPicks(); } catch (e) {}
+  }, 15e3);
 })();
