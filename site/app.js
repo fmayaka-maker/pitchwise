@@ -125,7 +125,7 @@ function slipLeg(l) {
     : (st === 'won' || st === 'lost') && l.score ? h('span', { class: 'leg-score' }, `FT ${l.score[0]}–${l.score[1]}`)
     : h('span', { class: 'small' }, when(l.kickoff));
   return h('button', { class: 'leg ' + st, onclick: () => openMatch(l) }, ic,
-    h('span', { class: 'leg-main' }, h('span', { class: 'teamline' }, `${l.home} v ${l.away}`), h('span', { class: 'small' }, `${l.league} · `, h('b', { style: 'color:var(--text)' }, l.tip))),
+    h('span', { class: 'leg-main' }, h('span', { class: 'teamline' }, `${l.home} v ${l.away}`), h('span', { class: 'small' }, `${l.league} · ${l.market || 'Match result'}`), h('b', { style: 'font-size:14px' }, l.tip)),
     h('span', { class: 'leg-side' }, h('span', { class: 'odds' }, odds(l.odds)), right));
 }
 
@@ -189,6 +189,18 @@ function renderPicks() {
   mount(h('div', { class: 'layout' }, main, h('aside', { class: 'stack' }, promoPanel())));
 }
 
+function marketsPanel(p) {
+  const groups = [...new Set(p.markets.map((m) => m.group))];
+  return h('section', { class: 'panel' }, h('h2', {}, 'All markets'),
+    h('p', { class: 'small', style: 'margin:4px 0 8px' }, 'Chance from our score model · odds are bookmaker prices where available, otherwise fair odds.'),
+    groups.map((g) => h('div', { class: 'mk-group' }, h('div', { class: 'mk-title' }, g),
+      p.markets.filter((m) => m.group === g).map((m) => h('div', { class: 'mk-row' + (m.code === p.code ? ' on' : '') },
+        h('span', { class: 'mk-label' }, m.label, m.code === p.code ? h('span', { class: 'tag-free', style: 'color:var(--accent);border-color:var(--accent-line)' }, 'PICK') : null),
+        h('span', { class: 'mk-bar' }, h('i', { style: `width:${m.probability}%` })),
+        h('span', { class: 'mk-pct' }, pct(m.probability)),
+        h('span', { class: 'mk-odds' }, odds(m.odds)))))));
+}
+
 function openMatch(p) {
   const dlg = document.getElementById('sheet');
   const pr = p.probs;
@@ -200,12 +212,14 @@ function openMatch(p) {
         h('div', { class: 'split' }, h('div', { style: `width:${pr.home}%;background:var(--accent)` }), h('div', { style: `width:${pr.draw}%;background:var(--grey)` }), h('div', { style: `width:${pr.away}%;background:var(--blue)` })),
         h('div', { class: 'three' }, h('div', {}, 'Home', h('b', {}, pct(pr.home))), h('div', { style: 'text-align:center' }, 'Draw', h('b', {}, pct(pr.draw))), h('div', { style: 'text-align:right' }, 'Away', h('b', {}, pct(pr.away))))),
       h('section', { class: 'panel', style: 'border-color:#3B4A16' },
-        h('div', { class: 'small', style: 'color:var(--accent);font-weight:700;letter-spacing:1px' }, 'OUR PICK'),
+        h('div', { class: 'small', style: 'color:var(--accent);font-weight:700;letter-spacing:1px' }, 'OUR PICK' + (p.market ? ' · ' + p.market.toUpperCase() : '')),
         h('div', { class: 'row', style: 'margin-top:6px' },
           h('div', {}, h('div', { style: 'font-size:18px;font-weight:600' }, p.tip),
-            h('div', { class: 'small' }, `Win chance ${pct(p.probability)} · fair odds ${odds(p.fairOdds)}`, p.bookOdds ? ` · bookmaker ${odds(p.bookOdds)}` : '')),
+            h('div', { class: 'small' }, `Chance ${pct(p.probability)} · fair odds ${odds(p.fairOdds)}`, p.bookOdds ? ` · bookmaker ${odds(p.bookOdds)}` : '')),
           h('div', { class: 'big-odds', style: 'font-size:26px' }, odds(p.odds))),
         p.value != null ? h('div', { class: 'small', style: 'margin-top:6px' }, p.value > 0 ? `Value edge +${Math.round(p.value * 100)}% vs bookmaker` : 'Bookmaker price is below our fair odds — consider the safer option') : null),
+      p.xg ? h('p', { class: 'small', style: 'margin:0' }, `Expected goals: ${p.home} ${p.xg.home.toFixed(1)} – ${p.xg.away.toFixed(1)} ${p.away}`) : null,
+      p.markets ? marketsPanel(p) : null,
       p.doubleChance ? h('section', { class: 'panel row' },
         h('div', {}, h('div', { style: 'font-weight:500' }, 'Safer: ' + p.doubleChance.tip), h('div', { class: 'small' }, 'Chance ' + pct(p.doubleChance.probability))),
         h('span', { class: 'score', style: 'background:var(--line);border-radius:8px;padding:5px 10px' }, odds(p.doubleChance.fairOdds))) : null,

@@ -5,6 +5,7 @@
 // Free offer: a 4-game slip with total odds of about 5. Premium tips are never published before kick-off.
 const fs = require('fs');
 const path = require('path');
+const { priceMarkets, settle, bookOddsMap } = require('./markets');
 
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'site', 'data');
@@ -66,8 +67,8 @@ async function liveData(state) {
         if (ODDS) {
           try {
             const [o] = await api('/odds', { fixture: f.id, bookmaker: process.env.ODDS_BOOKMAKER_ID || '8' });
-            const bet = o?.bookmakers?.[0]?.bets?.find((b) => b.name === 'Match Winner');
-            if (bet) { const v = (n) => Number(bet.values.find((x) => x.value === n)?.odd) || null; entry.bookOdds = { home: v('Home'), draw: v('Draw'), away: v('Away') }; }
+            const bets = o?.bookmakers?.[0]?.bets;
+            if (bets) entry.bookOdds = bookOddsMap(bets);
           } catch (e) { /* optional */ }
         }
         cache[f.id] = entry;
@@ -88,18 +89,16 @@ function demoData() {
 }
 
 function toPick(f) {
-  const { home, draw, away } = f.probs;
-  const o = [{ outcome: 'home', p: home, tip: `${f.home} to win` }, { outcome: 'draw', p: draw, tip: 'Draw' }, { outcome: 'away', p: away, tip: `${f.away} to win` }].sort((a, b) => b.p - a.p);
-  const b = o[0];
-  if (b.p < MIN) return null;
-  const fairOdds = +(100 / b.p).toFixed(2);
-  const bookOdds = f.bookOdds?.[b.outcome] || null;
-  const dc = b.outcome === 'draw' ? null : +(b.p + draw).toFixed(1);
+  const { xg, markets } = priceMarkets(f, f.bookOdds || {});
+  // Main tip: the best bookmaker value if we have odds, otherwise the likeliest market that still pays 1.30+
+  const playable = markets.filter((m) => m.odds >= 1.3 && m.probability >= MIN);
+  if (!playable.length) return null;
+  const withValue = playable.filter((m) => m.value != null && m.value > 0.03);
+  const main = (withValue.length ? withValue.sort((a, b) => b.value - a.value) : playable.sort((a, b) => b.probability - a.probability))[0];
   return {
-    fixtureId: f.id, league: f.league, kickoff: f.kickoff, home: f.home, away: f.away, probs: f.probs,
-    outcome: b.outcome, tip: b.tip, probability: b.p, fairOdds, bookOdds, odds: bookOdds || fairOdds,
-    value: bookOdds ? +((b.p / 100) * bookOdds - 1).toFixed(3) : null,
-    doubleChance: dc && { tip: `${b.outcome === 'home' ? f.home : f.away} or draw`, probability: dc, fairOdds: +(100 / dc).toFixed(2) },
+    fixtureId: f.id, league: f.league, kickoff: f.kickoff, home: f.home, away: f.away, probs: f.probs, xg,
+    code: main.code, market: main.group, tip: main.label, probability: main.probability,
+    fairOdds: main.fairOdds, bookOdds: main.bookOdds, odds: main.odds, value: main.value, markets,
   };
 }
 
@@ -109,25 +108,43 @@ function toPick(f) {
 function buildSlip(picks) {
   const now = Date.now();
   for (const hours of [30, 54, 78, 200]) {
-    const pool = picks.filter((p) => new Date(p.kickoff) - now > 20 * 60e3 && new Date(p.kickoff) - now < hours * 3600e3 && p.odds >= 1.12 && p.odds <= 2.4).slice(0, 40);
-    if (pool.length < SLIP_LEGS) continue;
+    const games = picks.filter((p) => new Date(p.kickoff) - now > 20 * 60e3 && new Date(p.kickoff) - now < hours * 3600e3).slice(0, 14);
+    // options per game, from any market, priced between 1.20 and 2.30
+    const pool = [];
+    for (const g of games) {
+      // the best option in each odds band, so the slip can reach the target without long shots
+      for (const [lo, hi] of [[1.2, 1.42], [1.42, 1.65], [1.65, 1.95], [1.95, 2.3]]) {
+        const m = g.markets.filter((x) => x.odds >= lo && x.odds < hi && x.probability >= 43)
+          .sort((a, b) => (b.value ?? 0) - (a.value ?? 0) || b.probability - a.probability)[0];
+        if (m) pool.push({ g, m });
+      }
+    }
+    if (new Set(pool.map((x) => x.g.fixtureId)).size < SLIP_LEGS) continue;
     let best = null;
-    const pick = (start, chosen, prod) => {
+    const pick = (start, chosen, prod, used) => {
       if (chosen.length === SLIP_LEGS) {
         const miss = prod >= SLIP_TARGET ? prod - SLIP_TARGET : (SLIP_TARGET - prod) * 1.5;
-        const spread = Math.max(...chosen.map((c) => c.odds)) - Math.min(...chosen.map((c) => c.odds));
-        const score = miss + spread * 0.15;
-        if (!best || score < best.score) best = { score, legs: chosen.slice(), prod };
+        const odds = chosen.map((c) => c.m.odds);
+        const spread = Math.max(...odds) - Math.min(...odds);
+        const groups = new Set(chosen.map((c) => c.m.group)).size; // mix of markets
+        const value = chosen.reduce((s, c) => s + (c.m.value || 0), 0);
+        const score = miss + spread * 0.12 - groups * 0.05 - value * 0.5;
+        if (!best || score < best.score) best = { score, chosen: chosen.slice(), prod };
         return;
       }
-      for (let i = start; i < pool.length; i++) { chosen.push(pool[i]); pick(i + 1, chosen, prod * pool[i].odds); chosen.pop(); }
+      for (let i = start; i < pool.length; i++) {
+        if (used.has(pool[i].g.fixtureId)) continue;
+        used.add(pool[i].g.fixtureId); chosen.push(pool[i]);
+        pick(i + 1, chosen, prod * pool[i].m.odds, used);
+        chosen.pop(); used.delete(pool[i].g.fixtureId);
+      }
     };
-    pick(0, [], 1);
-    if (best && Math.abs(best.prod - SLIP_TARGET) < SLIP_TARGET * 0.3) {
-      const legs = best.legs.sort((a, b) => a.kickoff.localeCompare(b.kickoff)).map((p) => ({
-        fixtureId: p.fixtureId, league: p.league, kickoff: p.kickoff, home: p.home, away: p.away, probs: p.probs,
-        outcome: p.outcome, tip: p.tip, probability: p.probability, odds: p.odds, fairOdds: p.fairOdds, bookOdds: p.bookOdds,
-        doubleChance: p.doubleChance, status: 'pending', score: null, minute: null,
+    pick(0, [], 1, new Set());
+    if (best && Math.abs(best.prod - SLIP_TARGET) < SLIP_TARGET * 0.12) {
+      const legs = best.chosen.sort((a, b) => a.g.kickoff.localeCompare(b.g.kickoff)).map(({ g, m }) => ({
+        fixtureId: g.fixtureId, league: g.league, kickoff: g.kickoff, home: g.home, away: g.away, probs: g.probs, xg: g.xg,
+        code: m.code, market: m.group, tip: m.label, probability: m.probability, odds: m.odds, fairOdds: m.fairOdds, bookOdds: m.bookOdds,
+        markets: g.markets, status: 'pending', score: null, minute: null,
       }));
       return {
         id: 'slip-' + legs[0].kickoff.slice(0, 10) + '-' + legs.map((l) => l.fixtureId).join('').slice(-6),
@@ -154,7 +171,7 @@ function applyToLeg(leg, f) {
   const s = f.fixture.status.short;
   const before = JSON.stringify([leg.status, leg.score, leg.minute]);
   const hg = f.goals.home, ag = f.goals.away;
-  if (DONE.includes(s) && hg != null) { leg.status = outcomeOf(hg, ag) === leg.outcome ? 'won' : 'lost'; leg.score = [hg, ag]; leg.minute = null; }
+  if (DONE.includes(s) && hg != null) { leg.status = settle(leg.code, leg.home, leg.away, hg, ag); leg.score = [hg, ag]; leg.minute = null; }
   else if (LIVE.includes(s)) { leg.status = 'live'; leg.score = [hg ?? 0, ag ?? 0]; leg.minute = s === 'HT' ? 'HT' : (f.fixture.status.elapsed ? f.fixture.status.elapsed + "'" : 'Live'); }
   else if (VOID.includes(s)) { leg.status = 'void'; leg.minute = null; }
   return JSON.stringify([leg.status, leg.score, leg.minute]) !== before;
@@ -202,15 +219,15 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
     if (data.source === 'live') {
       for (const p of picks) {
         if (new Date(p.kickoff) - Date.now() <= (FULL_EVERY_H + 1) * 3600e3 && !state.history.find((h) => h.fixtureId === p.fixtureId)) {
-          state.history.push({ fixtureId: p.fixtureId, league: p.league, kickoff: p.kickoff, home: p.home, away: p.away, outcome: p.outcome, tip: p.tip, probability: p.probability, odds: p.odds, result: null });
+          state.history.push({ fixtureId: p.fixtureId, league: p.league, kickoff: p.kickoff, home: p.home, away: p.away, code: p.code, market: p.market, tip: p.tip, probability: p.probability, odds: p.odds, result: null });
         }
       }
       for (const r of data.recent) {
         const h = state.history.find((x) => x.fixtureId === r.id && !x.result);
-        if (h && r.hg != null) Object.assign(h, { result: outcomeOf(r.hg, r.ag) === h.outcome ? 'won' : 'lost', home_goals: r.hg, away_goals: r.ag });
+        if (h && r.hg != null) Object.assign(h, { result: settle(h.code, h.home, h.away, r.hg, r.ag), home_goals: r.hg, away_goals: r.ag });
         // also settle slip legs from full results, in case a quick check was missed
         for (const s of state.slips) for (const l of s.legs) if (l.fixtureId === r.id && !['won', 'lost'].includes(l.status) && r.hg != null) {
-          l.status = outcomeOf(r.hg, r.ag) === l.outcome ? 'won' : 'lost'; l.score = [r.hg, r.ag]; l.minute = null; s.status = slipStatus(s);
+          l.status = settle(l.code, l.home, l.away, r.hg, r.ag); l.score = [r.hg, r.ag]; l.minute = null; s.status = slipStatus(s);
         }
       }
     }
@@ -237,7 +254,7 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
       updatedAt: new Date().toISOString(), source, error: null, pickOfTheDay: null, slip,
       picks: visible.map((p) => ({ fixtureId: p.fixtureId, league: p.league, kickoff: p.kickoff, home: p.home, away: p.away, locked: true })),
     });
-    const settled = state.history.filter((h) => h.result).sort((a, b) => b.kickoff.localeCompare(a.kickoff));
+    const settled = state.history.filter((h) => h.result === 'won' || h.result === 'lost').sort((a, b) => b.kickoff.localeCompare(a.kickoff));
     const won = settled.filter((h) => h.result === 'won');
     const done = state.slips.filter((s) => ['won', 'lost'].includes(s.status));
     write(path.join(OUT, 'results.json'), {

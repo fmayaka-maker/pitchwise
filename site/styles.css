@@ -127,3 +127,9 @@ dialog::backdrop{background:rgba(3,6,10,.7)}
 .slip-banner.live{background:#0F2A22;color:var(--live)}
 @media (prefers-reduced-motion:reduce){.live-dot{animation:none}}
 .leg .teamline{white-space:normal;overflow:visible}
+.mk-group{margin-top:10px}
+.mk-title{font-size:12px;font-weight:700;color:var(--muted);margin-bottom:4px}
+.mk-row{display:grid;grid-template-columns:minmax(0,1fr) 60px 38px 44px;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
+.mk-row.on .mk-label{color:var(--accent);font-weight:600}
+.mk-bar{height:5px;border-radius:3px;background:var(--line);overflow:hidden}.mk-bar>i{display:block;height:100%;background:var(--accent)}
+.mk-pct{text-align:right;color:var(--soft)}.mk-odds{text-align:right;font:700 13px var(--display)}
