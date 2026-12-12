@@ -1,17 +1,35 @@
 'use strict';
 // Free website edition (GitHub Pages): data comes from ./data/*.json, refreshed by GitHub Actions.
 (function () {
-  const PLANS = [{ id: 'week', name: 'Weekly', days: 7, kes: 299, usd: 2.3 }, { id: 'month', name: 'Monthly', days: 30, kes: 999, usd: 7.7 }, { id: 'year', name: 'Season (12 months)', days: 365, kes: 7499, usd: 58 }];
-  const files = { '/api/picks': 'data/picks.json', '/api/results': 'data/results.json', '/api/fx': 'data/fx.json' };
+  const PLANS = [{ id: 'week', name: 'Weekly', days: 7, kes: 299 }, { id: 'month', name: 'Monthly', days: 30, kes: 999 }, { id: 'year', name: 'Season (12 months)', days: 365, kes: 7499 }];
   const real = window.fetch.bind(window);
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  const bust = () => '?t=' + Math.floor(Date.now() / 6e4);
+  // On Cloudflare the /api routes are real (payments, Premium). On a static host they don't exist.
+  async function server(u, opts) {
+    try {
+      const r = await real(u, opts);
+      if (r.status === 404 || r.status === 405 || !(r.headers.get('content-type') || '').includes('json')) return null;
+      return r;
+    } catch (e) { return null; }
+  }
   window.fetch = async function (url, opts) {
     const u = String(url);
     if (!u.startsWith('/api/')) return real(url, opts);
-    const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-    if (files[u]) { const r = await real(files[u] + '?t=' + Math.floor(Date.now() / 6e4), { cache: 'no-store' }); const d = await r.json(); return json(u === '/api/picks' ? { ...d, user: null } : d); }
-    if (u === '/api/plans') return json({ plans: PLANS, methods: { mpesa: false, card: false, demo: false } });
+    if (u === '/api/picks') {
+      const me = await server('/api/me', { credentials: 'same-origin' });
+      const user = me ? (await me.json()).user : null;
+      const file = user && user.premium ? 'data/premium.json' : 'data/picks.json';
+      let r = await real(file + bust(), { cache: 'no-store', credentials: 'same-origin' });
+      if (!r.ok && file !== 'data/picks.json') r = await real('data/picks.json' + bust(), { cache: 'no-store' });
+      return json({ ...(await r.json()), user });
+    }
+    if (u === '/api/results' || u === '/api/fx') { const r = await real('data/' + u.slice(5) + '.json' + bust(), { cache: 'no-store' }); return json(await r.json()); }
+    const r = await server(u, opts);
+    if (r) return r;
+    if (u === '/api/plans') return json({ plans: PLANS, methods: { paystack: false } });
     if (u === '/api/me') return json({ user: null });
-    return json({ error: 'Accounts and payments open soon.' }, 503);
+    return json({ error: 'Payments open soon.' }, 503);
   };
 })();
 // Pitchwise web app — plain JS, no build step.
@@ -228,7 +246,7 @@ function renderPicks() {
     h('div', {}, h('div', { class: 'eyebrow' }, h('span', { class: 'dot-live' }), d.source === 'demo' ? 'Real fixtures · saved snapshot' : 'Live fixtures · updated automatically'),
       h('h1', {}, d.slip ? `Free slip · odds ${odds(d.slip.totalOdds)}` : "Today's top picks")),
     d.slip ? slipCard(d.slip) : null,
-    d.premiumSlip && !S.user?.premium ? slipCard(d.premiumSlip) : null,
+    d.premiumSlip ? slipCard(d.premiumSlip) : null,
     d.error && !d.picks.length ? h('div', { class: 'panel' }, 'Fixtures are refreshing — please check back in a few minutes.') : null,
     d.pickOfTheDay ? heroCard(d.pickOfTheDay) : null,
     list.length ? h('h2', {}, 'More predictions') : null,
@@ -324,55 +342,39 @@ function renderResults() {
 // ---------- premium ----------
 function renderPremium() {
   if (!S.plans) return mount(h('div', { class: 'skeleton' }));
-  const m = S.plans.methods;
-  const available = [m.mpesa && ['mpesa', 'M-Pesa'], m.card && ['card', 'Card'], !m.mpesa && !m.card && m.demo && ['demo', 'Test payment']].filter(Boolean);
-  const plan = S.plans.plans.find((p) => p.id === S.plan);
+  const ready = !!S.plans.methods.paystack;
+  const plan = S.plans.plans.find((p) => p.id === S.plan) || S.plans.plans[1];
   const err = h('p', { class: 'err', role: 'alert' });
-  const phone = h('input', { class: 'input', type: 'tel', inputmode: 'tel', autocomplete: 'tel', placeholder: '07XX XXX XXX', id: 'phone' });
-  const payBtn = h('button', { class: 'btn' }, available.length ? `Pay ${money(plan.kes, 'KES')}${S.method === 'mpesa' ? ' with M-Pesa' : S.method === 'card' ? ' by card' : ''}` : 'Payments open soon');
-  if (!available.length) payBtn.disabled = true;
-  payBtn.addEventListener('click', () => pay({ phone: phone.value, err, btn: payBtn }));
-
-  if (S.user?.premium) {
-    return mount(h('div', { class: 'stack', style: 'max-width:560px' },
-      h('h1', {}, 'You are Premium'), h('div', { class: 'premium-ok' }, icon('crown'), h('div', {}, h('b', {}, 'All picks unlocked'), h('div', { class: 'small' }, 'Active until ' + new Date(S.user.premiumUntil).toLocaleString()))),
-      h('a', { class: 'btn', href: '#picks', style: 'display:flex;align-items:center;justify-content:center' }, "See today's picks"),
-      h('p', { class: 'small' }, 'Paying again adds time on top of your current plan.'),
-      planList(), payBlock()));
-  }
-  mount(h('div', { class: 'stack', style: 'max-width:560px' },
-    h('div', {}, h('span', { class: 'badge' }, 'PITCHWISE PREMIUM'), h('h1', { style: 'margin-top:12px' }, 'Every pick, every league, every day.')),
-    h('ul', { class: 'benefits' }, ['Unlock all daily predictions', 'Value alerts when bookmaker odds beat our model', 'Safer double-chance options on every game', 'No ads, early access to picks'].map((t) => h('li', {}, icon('tick'), t))),
-    planList(), payBlock(), h('p', { class: 'note' }, 'One-off payment for the period chosen — no automatic renewal. 18+ only. Premium gives better analysis, not guaranteed wins.')));
-
-  function planList() {
-    return h('div', { class: 'plans', role: 'radiogroup', 'aria-label': 'Choose a plan' }, S.plans.plans.map((p) =>
-      h('button', { class: 'plan', role: 'radio', 'aria-checked': String(p.id === S.plan), onclick: () => { S.plan = p.id; renderPremium(); } },
+  const email = h('input', { class: 'input', type: 'email', autocomplete: 'email', placeholder: 'you@example.com', value: S.user?.email || '' });
+  const payBtn = h('button', { class: 'btn' }, ready ? `Pay ${money(plan.kes, 'KES')} — M-Pesa or card` : 'Payments open soon');
+  if (!ready) payBtn.disabled = true;
+  payBtn.addEventListener('click', () => pay({ email: email.value, err, btn: payBtn }));
+  const head = S.user?.premium
+    ? [h('h1', {}, 'You are Premium'), h('div', { class: 'premium-ok' }, icon('crown'), h('div', {}, h('b', {}, 'All picks and the big-odds slip unlocked'), h('div', { class: 'small' }, `${S.user.email} · active until ${new Date(S.user.premiumUntil).toLocaleDateString()}`))),
+       h('a', { class: 'btn', href: '#picks', style: 'display:flex;align-items:center;justify-content:center' }, "See today's picks"), h('p', { class: 'small', style: 'margin:0' }, 'Paying again adds time on top of your current plan.')]
+    : [h('div', {}, h('span', { class: 'badge' }, 'PITCHWISE PREMIUM'), h('h1', { style: 'margin-top:12px' }, 'Every pick, every league, every day.')),
+       h('ul', { class: 'benefits' }, ['The big-odds slip (total odds about 5)', 'Every prediction across 24 markets', 'Best odds across major bookmakers', 'Results ticked live, no ads'].map((t) => h('li', {}, icon('tick'), t)))];
+  mount(h('div', { class: 'stack', style: 'max-width:560px' }, ...head,
+    h('div', { class: 'plans', role: 'radiogroup', 'aria-label': 'Choose a plan' }, S.plans.plans.map((p) =>
+      h('button', { class: 'plan', role: 'radio', 'aria-checked': String(p.id === plan.id), onclick: () => { S.plan = p.id; renderPremium(); } },
         h('span', { class: 'radio' }),
         h('span', { style: 'flex:1' }, h('b', { style: 'display:block' }, p.name), h('span', { class: 'small' }, `${p.days} days`)),
-        h('span', {}, h('span', { class: 'price', style: 'display:block' }, money(S.cur === 'KES' ? p.kes : conv(p.kes, 'KES', S.cur), S.cur)), h('span', { class: 'small' }, Object.keys(CUR).filter((k) => k !== S.cur).map((k) => '≈ ' + money(conv(p.kes, 'KES', k), k)).join(' · '))))));
-  }
-  function payBlock() {
-    return h('div', { class: 'stack', style: 'gap:12px' },
-      available.length > 1 ? h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Payment method', style: `grid-template-columns:repeat(${available.length},minmax(0,1fr))` },
-        available.map(([id, label]) => h('button', { role: 'radio', 'aria-checked': String(id === S.method), onclick: () => { S.method = id; renderPremium(); } }, label))) : null,
-      S.method === 'mpesa' ? h('label', { class: 'field' }, 'M-Pesa phone number', phone) : null,
-      S.method === 'card' ? h('p', { class: 'small', style: 'margin:0' }, 'You will be taken to Paystack’s secure checkout (Visa, Mastercard and more).') : null,
-      S.method === 'demo' ? h('p', { class: 'small', style: 'margin:0' }, 'Test mode: no money is taken. Add M-Pesa or Paystack keys to accept real payments.') : null,
-      payBtn, err);
-  }
+        h('span', {}, h('span', { class: 'price', style: 'display:block' }, money(S.cur === 'KES' ? p.kes : conv(p.kes, 'KES', S.cur), S.cur)), h('span', { class: 'small' }, Object.keys(CUR).filter((k) => k !== S.cur).map((k) => '≈ ' + money(conv(p.kes, 'KES', k), k)).join(' · ')))))),
+    h('label', { class: 'field' }, 'Email (your Premium is linked to it)', email),
+    h('div', { class: 'paylogos' }, h('span', {}, 'M-Pesa'), h('span', {}, 'Visa'), h('span', {}, 'Mastercard'), h('span', {}, 'Airtel Money')),
+    payBtn, err,
+    h('p', { class: 'small', style: 'margin:0' }, 'Secure checkout by Paystack. Charged in Kenyan shillings; cards from other countries are converted by your bank. Other currencies shown are estimates.'),
+    h('button', { class: 'btn ghost', type: 'button', onclick: () => openAccount() }, 'Already paid? Restore Premium'),
+    h('p', { class: 'note' }, 'One-off payment for the period chosen — no automatic renewal. 18+ only. Premium gives better analysis, not guaranteed wins.')));
 }
 
-async function pay({ phone, err, btn }) {
-  if (!S.user) { openAccount('Create a free account to continue to payment.'); return; }
-  err.textContent = ''; btn.disabled = true; const label = btn.textContent; btn.textContent = 'Starting payment…';
+async function pay({ email, err, btn }) {
+  err.textContent = '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) { err.textContent = 'Enter a valid email address.'; return; }
+  btn.disabled = true; const label = btn.textContent; btn.textContent = 'Opening secure checkout…';
   try {
-    const r = await api('/api/pay', { method: 'POST', body: { plan: S.plan, method: S.method, phone } });
+    const r = await api('/api/pay', { method: 'POST', body: { plan: S.plan, email: String(email).trim() } });
     if (r.redirect) { location.href = r.redirect; return; }
-    if (S.method === 'demo') { await afterPaid(); return; }
-    btn.textContent = 'Waiting for M-Pesa confirmation…';
-    toast(r.message || 'Check your phone');
-    await waitForPayment(r.reference);
   } catch (e) { err.textContent = e.message; }
   btn.disabled = false; btn.textContent = label;
 }
@@ -395,43 +397,32 @@ async function afterPaid() {
 }
 
 // ---------- account ----------
-function openAccount(intro) {
+function openAccount() {
   const dlg = document.getElementById('sheet');
-  if (S.user) {
+  const close = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('cross'));
+  if (S.user?.premium) {
     dlg.replaceChildren(h('div', { class: 'stack' },
-      h('div', { class: 'row' }, h('h2', { id: 'sheetTitle' }, 'Your account'), h('button', { class: 'icon-btn', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('cross'))),
-      h('div', {}, S.user.email), h('div', { class: 'small' }, S.user.premium ? 'Premium until ' + new Date(S.user.premiumUntil).toLocaleDateString() : 'Free plan'),
-      !S.user.premium ? h('a', { class: 'btn', href: '#premium', onclick: () => dlg.close(), style: 'display:flex;align-items:center;justify-content:center' }, 'Go Premium') : null,
-      h('button', { class: 'btn ghost', onclick: async () => { await api('/api/auth/logout', { method: 'POST' }); dlg.close(); S.user = null; await loadPicks(); route(); } }, 'Log out')));
+      h('div', { class: 'row' }, h('h2', { id: 'sheetTitle' }, 'Your Premium'), close),
+      h('div', { class: 'premium-ok' }, icon('crown'), h('div', {}, h('b', {}, S.user.email), h('div', { class: 'small' }, 'Active until ' + new Date(S.user.premiumUntil).toLocaleString()))),
+      h('button', { class: 'btn ghost', onclick: async () => { await api('/api/logout', { method: 'POST' }).catch(() => {}); dlg.close(); S.user = null; S.picks = null; await loadPicks(); route(); } }, 'Sign out on this device')));
     return dlg.showModal();
   }
-  let mode = 'register';
   const email = h('input', { class: 'input', type: 'email', autocomplete: 'email', required: true });
-  const pass = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', minlength: '8', required: true });
+  const ref = h('input', { class: 'input', type: 'text', required: true, placeholder: 'e.g. pw_3f9a1c…' });
   const err = h('p', { class: 'err', role: 'alert' });
-  const title = h('h2', { id: 'sheetTitle' });
-  const submit = h('button', { class: 'btn', type: 'submit' });
-  const swap = h('button', { class: 'btn ghost', type: 'button', onclick: () => { mode = mode === 'register' ? 'login' : 'register'; paint(); } });
-  function paint() {
-    title.textContent = mode === 'register' ? 'Create your free account' : 'Log in';
-    submit.textContent = mode === 'register' ? 'Create account' : 'Log in';
-    swap.textContent = mode === 'register' ? 'I already have an account' : 'New here? Create an account';
-    pass.setAttribute('autocomplete', mode === 'register' ? 'new-password' : 'current-password');
-  }
-  const form = h('form', { class: 'stack', style: 'gap:12px', onsubmit: async (e) => {
+  const submit = h('button', { class: 'btn', type: 'submit' }, 'Restore Premium');
+  dlg.replaceChildren(h('form', { class: 'stack', style: 'gap:12px', onsubmit: async (e) => {
     e.preventDefault(); err.textContent = ''; submit.disabled = true;
     try {
-      const r = await api('/api/auth/' + mode, { method: 'POST', body: { email: email.value, password: pass.value } });
-      S.user = r.user; dlg.close(); toast('Welcome to Pitchwise'); await loadPicks(); route();
+      const r = await api('/api/restore', { method: 'POST', body: { email: email.value.trim(), reference: ref.value.trim() } });
+      S.user = r.user; dlg.close(); toast('Premium restored on this device'); S.picks = null; await loadPicks(); location.hash = '#picks'; route();
     } catch (ex) { err.textContent = ex.message; }
     submit.disabled = false;
   } },
-    h('div', { class: 'row' }, title, h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('cross'))),
-    intro ? h('p', { class: 'small', style: 'margin:0' }, intro) : null,
-    h('label', { class: 'field' }, 'Email', email), h('label', { class: 'field' }, 'Password (8+ characters)', pass),
-    err, submit, swap, h('p', { class: 'note' }, 'By continuing you confirm you are 18 or older.'));
-  paint();
-  dlg.replaceChildren(form);
+    h('div', { class: 'row' }, h('h2', { id: 'sheetTitle' }, 'Restore Premium'), close),
+    h('p', { class: 'small', style: 'margin:0' }, 'On a new phone or browser? Enter the email you paid with and the payment reference from your Paystack receipt email.'),
+    h('label', { class: 'field' }, 'Email', email), h('label', { class: 'field' }, 'Payment reference', ref),
+    err, submit, h('a', { class: 'btn ghost', href: '#premium', onclick: () => dlg.close(), style: 'display:flex;align-items:center;justify-content:center' }, 'See Premium plans')));
   dlg.showModal();
 }
 
@@ -455,10 +446,10 @@ document.getElementById('sheet').addEventListener('click', (e) => { if (e.target
 window.addEventListener('hashchange', route);
 
 (async function init() {
-  const paid = new URLSearchParams(location.search).get('paid');
-  if (paid) {
-    history.replaceState(null, '', '/#premium');
-    try { await loadPicks(); toast('Confirming your payment…'); await waitForPayment(paid); } catch (e) { /* ignore */ }
+  const q = new URLSearchParams(location.search);
+  if (q.has('premium')) {
+    history.replaceState(null, '', location.pathname + (q.get('premium') === '1' ? '#picks' : '#premium'));
+    setTimeout(() => toast(q.get('premium') === '1' ? 'Payment received — Premium is active!' : 'Payment was not completed. Please try again.'), 600);
   }
   await loadFx();
   route();

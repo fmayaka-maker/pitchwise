@@ -150,3 +150,4 @@ dialog::backdrop{background:rgba(3,6,10,.7)}
 .slip.premium{border-color:#5A4A1A}
 .badge.gold{background:#F5C242;color:#1A1405}
 .stats{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
+.paylogos{display:flex;gap:6px;flex-wrap:wrap}.paylogos span{font-size:12px;font-weight:600;color:var(--soft);border:1px solid var(--line2);border-radius:8px;padding:4px 8px}

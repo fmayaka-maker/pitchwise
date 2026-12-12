@@ -3,3 +3,7 @@ node_modules/
 data/*.db*
 data/state.json
 site/data/
+wrangler.toml
+.dev.vars
+.wrangler/
+_gh/

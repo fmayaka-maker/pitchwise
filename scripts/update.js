@@ -323,10 +323,13 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
     const freeIds = new Set([...(slip?.legs || []), ...(vslip?.legs || [])].map((l) => l.fixtureId));
     const listed = data ? picks : (prevPicks?.picks || []);
     const visible = listed.filter((p) => new Date(p.kickoff).getTime() > Date.now() - 2 * 3600e3 && !freeIds.has(p.fixtureId));
+    const common = { updatedAt: new Date().toISOString(), source, error: null, pickOfTheDay: null, slip };
     write(path.join(OUT, 'picks.json'), {
-      updatedAt: new Date().toISOString(), source, error: null, pickOfTheDay: null, slip, premiumSlip,
+      ...common, premiumSlip,
       picks: visible.map((p) => ({ fixtureId: p.fixtureId, league: p.league, kickoff: p.kickoff, home: p.home, away: p.away, locked: true })),
     });
+    // Premium edition: served only to paying members (Cloudflare middleware); never uploaded to GitHub Pages
+    write(path.join(OUT, 'premium.json'), { ...common, premiumSlip: vslip, picks: visible });
     const settled = state.history.filter((h) => h.result === 'won' || h.result === 'lost').sort((a, b) => b.kickoff.localeCompare(a.kickoff));
     const won = settled.filter((h) => h.result === 'won');
     const done = state.slips.filter((s) => ['won', 'lost'].includes(s.status));

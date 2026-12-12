@@ -24,6 +24,24 @@ The `site/` folder is a free edition published on GitHub Pages by `.github/workf
 - Only the free slip is published with its tips. Premium tips and the private track-record data never reach the public repo or the website.
 - Payments need a server: the full service in `src/`, or serverless functions (as on Soko Plus).
 
+## Go live with payments (Cloudflare Pages + Paystack)
+
+The GitHub robot publishes the site **and** its payment functions (`functions/`) to Cloudflare Pages, with a D1 database for Premium members. It creates the database and the project by itself on the first run.
+
+GitHub → pitchwise → Settings → Secrets and variables → Actions:
+
+| Secret | Where to get it |
+|---|---|
+| `API_FOOTBALL_KEY` | dashboard.api-football.com → Account |
+| `CLOUDFLARE_API_TOKEN` | Cloudflare → My Profile → API Tokens → Create Custom Token: Account · Cloudflare Pages · Edit and Account · D1 · Edit |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare → Account home → ⋯ → Copy account ID |
+| `PAYSTACK_SECRET_KEY` | Paystack → Settings → API Keys & Webhooks (`sk_test_…` to test, `sk_live_…` to go live) |
+
+Then Actions → Update and publish website → Run workflow. The site appears at `https://pitchwise.pages.dev`.
+In Paystack, set the webhook URL to `https://pitchwise.pages.dev/api/paystack/webhook`.
+
+How payment works: the buyer picks a plan and enters an email → Paystack checkout (M-Pesa, Airtel Money, cards) → back on the site Premium is unlocked on that device (signed cookie). The webhook also confirms it if they close the page. On another device: Account → Restore Premium with email + payment reference. Premium data (`data/premium.json`) is only served to members.
+
 ## Run it on your computer (5 minutes)
 
 You need Node.js 20 or newer.

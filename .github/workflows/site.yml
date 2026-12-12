@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   build:
-    # scheduled runs wait until the project is public (free GitHub Pages)
+    # scheduled runs need a public project (free unlimited GitHub Actions minutes)
     if: github.event_name != 'schedule' || github.event.repository.private == false
     runs-on: ubuntu-latest
     steps:
@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: 22
 
-      # Track record and prediction cache stay private (never in the public repo or website)
+      # Track record and prediction cache stay private (never in the public repo)
       - name: Restore private data
         uses: actions/cache/restore@v4
         with:
@@ -44,7 +44,6 @@ jobs:
           FORCE_FULL: ${{ github.event_name != 'schedule' }}
           API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
           ODDS_ENABLED: ${{ vars.ODDS_ENABLED }}
-          FREE_PICKS: ${{ vars.FREE_PICKS }}
         run: node scripts/update.js
 
       - name: Save private data
@@ -57,18 +56,49 @@ jobs:
             site/data
           key: pitchwise-data-${{ github.run_id }}
 
+      # ---------- Main site: Cloudflare Pages (with Premium payments) ----------
+      - name: Publish to Cloudflare (site + payments)
+        if: steps.update.outputs.publish == 'true' || github.event_name != 'schedule'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PAYSTACK_SECRET_KEY: ${{ secrets.PAYSTACK_SECRET_KEY }}
+          PROJECT: ${{ vars.CLOUDFLARE_PAGES || 'pitchwise' }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::Cloudflare secrets not set yet - skipping the Cloudflare site."; exit 0
+          fi
+          npm i -g wrangler@4 >/dev/null 2>&1
+          # 1) database for Premium members (created once)
+          if ! wrangler d1 list --json | grep -q '"name": *"pitchwise"'; then wrangler d1 create pitchwise; fi
+          DB_ID=$(wrangler d1 list --json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);console.log((j.find(x=>x.name==='pitchwise')||{}).uuid||'')})")
+          printf 'name = "%s"\npages_build_output_dir = "site"\ncompatibility_date = "2024-11-01"\n\n[[d1_databases]]\nbinding = "DB"\ndatabase_name = "pitchwise"\ndatabase_id = "%s"\n' "$PROJECT" "$DB_ID" > wrangler.toml
+          wrangler d1 execute pitchwise --remote --file cloudflare/schema.sql >/dev/null
+          # 2) the Pages project (created once)
+          wrangler pages project create "$PROJECT" --production-branch main 2>/dev/null || true
+          # 3) payment secret (on manual runs and pushes)
+          if [ -n "$PAYSTACK_SECRET_KEY" ] && [ "${{ github.event_name }}" != "schedule" ]; then
+            printf '%s' "$PAYSTACK_SECRET_KEY" | wrangler pages secret put PAYSTACK_SECRET_KEY --project-name "$PROJECT" >/dev/null
+          fi
+          # 4) publish the site and its payment functions
+          wrangler pages deploy site --project-name "$PROJECT" --branch main --commit-dirty=true
+
+      # ---------- Optional free mirror on GitHub Pages (free picks only) ----------
+      - name: Prepare GitHub Pages copy (no Premium data)
+        if: vars.GITHUB_PAGES == 'true' && steps.update.outputs.publish == 'true'
+        run: rm -rf _gh && cp -r site _gh && rm -f _gh/data/premium.json
       - uses: actions/configure-pages@v5
-        if: steps.update.outputs.publish == 'true'
+        if: vars.GITHUB_PAGES == 'true' && steps.update.outputs.publish == 'true'
       - uses: actions/upload-pages-artifact@v3
-        if: steps.update.outputs.publish == 'true'
+        if: vars.GITHUB_PAGES == 'true' && steps.update.outputs.publish == 'true'
         with:
-          path: site
+          path: _gh
     outputs:
       publish: ${{ steps.update.outputs.publish }}
 
-  deploy:
+  deploy-github-pages:
     needs: build
-    if: needs.build.outputs.publish == 'true'
+    if: vars.GITHUB_PAGES == 'true' && needs.build.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
