@@ -1,0 +1,45 @@
+// Live scores for today's games in our leagues, fetched by the site itself (no waiting for GitHub).
+// One API-Football call refreshes all of today's games; the answer is cached in D1 and shared by
+// every visitor: every 15 minutes while games are on, hourly otherwise, within a daily call budget.
+import { json } from '../_lib.js';
+
+const LEAGUES = { 2: 'Champions League', 39: 'Premier League', 140: 'LaLiga', 135: 'Serie A', 78: 'Bundesliga', 61: 'Ligue 1' };
+const LIVE = ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE', 'INT'];
+const TZ = 'Africa/Nairobi';
+
+function isBusy(fixtures, now) {
+  return fixtures.some((f) => LIVE.includes(f.status) || (f.status === 'NS' && new Date(f.kickoff) - now < 15 * 60e3 && now - new Date(f.kickoff) < 3 * 3600e3));
+}
+
+export async function onRequestGet({ env }) {
+  const now = Date.now();
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date());
+  const key = 'scores:' + day;
+  let cached = null;
+  try { cached = await env.DB.prepare('SELECT value, at FROM cache WHERE key = ?').bind(key).first(); } catch (e) { /* table not ready */ }
+  let data = cached ? JSON.parse(cached.value) : null;
+  const age = cached ? now - cached.at : Infinity;
+  const ttl = data && isBusy(data.fixtures, now) ? 15 * 60e3 : 60 * 60e3;
+  const budget = Number(env.LIVE_DAILY_BUDGET || 40);
+
+  if (env.API_FOOTBALL_KEY && age > ttl) {
+    const used = await env.DB.prepare('SELECT used FROM api_budget WHERE day = ?').bind(day).first().catch(() => null);
+    if (!used || used.used < budget) {
+      try {
+        await env.DB.prepare('INSERT INTO api_budget (day, used) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET used = used + 1').bind(day).run();
+        const r = await fetch(`https://v3.football.api-sports.io/fixtures?date=${day}&timezone=UTC`, { headers: { 'x-apisports-key': env.API_FOOTBALL_KEY } });
+        const j = await r.json();
+        if (r.ok && j.response && !(j.errors && Object.keys(j.errors).length)) {
+          const fixtures = j.response.filter((f) => LEAGUES[f.league.id]).map((f) => ({
+            id: f.fixture.id, league: LEAGUES[f.league.id], kickoff: f.fixture.date, home: f.teams.home.name, away: f.teams.away.name,
+            status: f.fixture.status.short, elapsed: f.fixture.status.elapsed, hg: f.goals.home, ag: f.goals.away,
+          })).sort((a, b) => a.kickoff.localeCompare(b.kickoff));
+          data = { updatedAt: new Date(now).toISOString(), source: 'live', fixtures };
+          await env.DB.prepare('INSERT INTO cache (key, value, at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, at = excluded.at').bind(key, JSON.stringify(data), now).run();
+        }
+      } catch (e) { /* keep the last good answer */ }
+    }
+  }
+  if (!data) return json({ error: 'no live scores yet' }, 404);
+  return json(data, 200, { 'Cache-Control': 'public, max-age=60' });
+}

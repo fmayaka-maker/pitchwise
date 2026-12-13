@@ -151,3 +151,15 @@ dialog::backdrop{background:rgba(3,6,10,.7)}
 .badge.gold{background:#F5C242;color:#1A1405}
 .stats{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
 .paylogos{display:flex;gap:6px;flex-wrap:wrap}.paylogos span{font-size:12px;font-weight:600;color:var(--soft);border:1px solid var(--line2);border-radius:8px;padding:4px 8px}
+.alts{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}.alts-t{font-size:11px;color:var(--muted);width:100%}
+.alt{font-size:11px;color:var(--soft);background:var(--card);border:1px solid var(--line2);border-radius:8px;padding:2px 6px}
+.day-h{margin:0;font:700 15px var(--display);color:var(--soft)}
+.hour-h{display:flex;justify-content:space-between;font-size:12px;font-weight:700;color:var(--accent);margin:8px 0 6px;border-bottom:1px solid var(--line);padding-bottom:4px}
+.hour-h span{color:var(--muted);font-weight:500}
+.sc{display:flex;gap:12px;align-items:flex-start}.sc.is-live{border-color:#1F5A49}
+.sc-time{width:52px;flex:none;font:700 13px var(--display);color:var(--soft);padding-top:2px}
+.sc-live{display:flex;align-items:center;gap:5px;color:var(--live)}
+.sc-teams{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.sc-slip{align-self:flex-start;margin-top:4px;font-size:11px;font-weight:600;border-radius:8px;padding:2px 8px;background:var(--accent-bg);color:var(--accent);border:1px solid var(--accent-line)}
+.sc-slip.lost{background:var(--lost-bg);color:var(--lost);border-color:var(--lost-line)}
+.sc-slip.live{background:#0F2A22;color:var(--live);border-color:#1F5A49}

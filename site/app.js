@@ -24,6 +24,12 @@
       if (!r.ok && file !== 'data/picks.json') r = await real('data/picks.json' + bust(), { cache: 'no-store' });
       return json({ ...(await r.json()), user });
     }
+    if (u === '/api/scores') {
+      const live = await server('/api/scores');
+      if (live) return live;
+      const r = await real('data/scores.json' + bust(), { cache: 'no-store' });
+      return r.ok ? json(await r.json()) : json({ fixtures: [] });
+    }
     if (u === '/api/results' || u === '/api/fx') { const r = await real('data/' + u.slice(5) + '.json' + bust(), { cache: 'no-store' }); return json(await r.json()); }
     const r = await server(u, opts);
     if (r) return r;
@@ -107,6 +113,49 @@ function toast(msg) {
 const view = () => document.getElementById('view');
 function mount(...nodes) { const v = view(); v.replaceChildren(...nodes); }
 
+// ---------- dates ----------
+function fmtDay(iso) {
+  const d = new Date(iso), now = new Date(), key = (x) => x.toLocaleDateString('en-CA', { timeZone: TZ });
+  const t = new Date(now.getTime() + 864e5), y = new Date(now.getTime() - 864e5);
+  const label = d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', timeZone: TZ });
+  return key(d) === key(now) ? 'Today · ' + label : key(d) === key(t) ? 'Tomorrow · ' + label : key(d) === key(y) ? 'Yesterday · ' + label : label;
+}
+const fmtTime = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: TZ });
+const fmtDT = (iso) => new Date(iso).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', timeZone: TZ }) + ' · ' + fmtTime(iso);
+
+// ---------- live scores → instant ticks ----------
+const LIVE_ST = ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE', 'INT'], DONE_ST = ['FT', 'AET', 'PEN'], VOID_ST = ['PST', 'CANC', 'ABD', 'AWD', 'WO'];
+function settleMarket(code, h, a) {
+  const t = h + a, W = (c) => (c ? 'won' : 'lost');
+  switch (code) {
+    case '1': return W(h > a); case 'X': return W(h === a); case '2': return W(h < a);
+    case '1X': return W(h >= a); case 'X2': return W(h <= a); case '12': return W(h !== a);
+    case 'DNB1': return h === a ? 'void' : W(h > a); case 'DNB2': return h === a ? 'void' : W(h < a);
+    case 'O1.5': return W(t >= 2); case 'U1.5': return W(t <= 1); case 'O2.5': return W(t >= 3); case 'U2.5': return W(t <= 2);
+    case 'O3.5': return W(t >= 4); case 'U3.5': return W(t <= 3); case 'GG': return W(h > 0 && a > 0); case 'NG': return W(h === 0 || a === 0);
+    case 'H0.5': return W(h >= 1); case 'A0.5': return W(a >= 1); case 'H1.5': return W(h >= 2); case 'A1.5': return W(a >= 2);
+    case '1&O1.5': return W(h > a && t >= 2); case '2&O1.5': return W(h < a && t >= 2);
+    case '1X&U3.5': return W(h >= a && t <= 3); case 'X2&U3.5': return W(h <= a && t <= 3);
+    default: return null;
+  }
+}
+function withLive(slip) {
+  if (!slip || !S.scores) return slip;
+  const byId = new Map(S.scores.fixtures.map((f) => [f.id, f]));
+  const legs = slip.legs.map((l) => {
+    const f = byId.get(l.fixtureId);
+    if (!f || l.locked || ['won', 'lost', 'void'].includes(l.status)) return l;
+    if (DONE_ST.includes(f.status) && f.hg != null) return { ...l, status: settleMarket(l.code, f.hg, f.ag) || l.status, score: [f.hg, f.ag], minute: null };
+    if (LIVE_ST.includes(f.status)) return { ...l, status: 'live', score: [f.hg ?? 0, f.ag ?? 0], minute: f.status === 'HT' ? 'HT' : f.elapsed ? f.elapsed + "'" : 'Live' };
+    if (VOID_ST.includes(f.status)) return { ...l, status: 'void' };
+    return l;
+  });
+  const st = legs.map((l) => l.status);
+  const status = st.includes('lost') ? 'lost' : st.every((x) => x === 'won' || x === 'void') ? 'won' : st.some((x) => x === 'live' || x === 'won') ? 'live' : 'pending';
+  return { ...slip, legs, status };
+}
+async function loadScores() { try { S.scores = await api('/api/scores'); } catch (e) { S.scores = S.scores || { fixtures: [] }; } }
+
 // ---------- data ----------
 async function loadFx() { try { S.fx = await api('/api/fx'); } catch (e) { S.fx = FX_DEFAULT; } }
 async function loadPicks() { S.picks = await api('/api/picks'); S.user = S.picks.user; syncChrome(); }
@@ -158,7 +207,7 @@ function slipLeg(l) {
   const right = st === 'live'
     ? h('span', { class: 'leg-score live' }, l.score ? `${l.score[0]}–${l.score[1]}` : 'Live', l.minute ? h('small', {}, ' ' + l.minute) : null)
     : (st === 'won' || st === 'lost') && l.score ? h('span', { class: 'leg-score' }, `FT ${l.score[0]}–${l.score[1]}`)
-    : h('span', { class: 'small' }, when(l.kickoff));
+    : h('span', { class: 'small', style: 'text-align:right' }, fmtDT(l.kickoff));
   if (l.locked) {
     return h('a', { class: 'leg locked', href: '#premium' }, h('span', { class: 'leg-ic' }, icon('lock')),
       h('span', { class: 'leg-main' }, h('span', { class: 'teamline' }, `${l.home} v ${l.away}`), h('span', { class: 'small' }, `${l.league} · tip unlocks with Premium`)),
@@ -166,6 +215,7 @@ function slipLeg(l) {
   }
   return h('button', { class: 'leg ' + st, onclick: () => openMatch(l) }, ic,
     h('span', { class: 'leg-main' }, h('span', { class: 'teamline' }, `${l.home} v ${l.away}`), h('span', { class: 'small' }, `${l.league} · ${l.market || 'Match result'}`), h('b', { style: 'font-size:14px' }, l.tip),
+      l.alts && l.alts.length && st === 'pending' ? h('span', { class: 'alts' }, h('span', { class: 'alts-t' }, 'Alternatives:'), l.alts.map((a) => h('span', { class: 'alt' }, `${a.label} @ ${odds(a.odds)} (${pct(a.probability)})`))) : null,
       l.probability ? h('span', { class: 'leg-chance' }, h('span', { class: 'bar' }, h('i', { style: `width:${l.probability}%` })), h('span', {}, pct(l.probability) + ' chance')) : null),
     h('span', { class: 'leg-side' }, h('span', { class: 'odds' }, odds(l.odds)), l.bestBook ? h('span', { class: 'book' }, l.bestBook) : null, right));
 }
@@ -235,6 +285,48 @@ function promoPanel() {
     h('a', { class: 'btn', href: '#premium', style: 'display:flex;align-items:center;justify-content:center' }, 'See plans from ' + money(S.cur === 'KES' ? 299 : conv(299, 'KES', S.cur), S.cur)));
 }
 
+// group any list of games by day, then by kick-off hour
+function byDayHour(items, render) {
+  const days = new Map();
+  for (const it of items.slice().sort((a, b) => a.kickoff.localeCompare(b.kickoff))) {
+    const dk = new Date(it.kickoff).toLocaleDateString('en-CA', { timeZone: TZ });
+    if (!days.has(dk)) days.set(dk, new Map());
+    const hk = fmtTime(it.kickoff).slice(0, 2) + ':00';
+    const hours = days.get(dk); if (!hours.has(hk)) hours.set(hk, []); hours.get(hk).push(it);
+  }
+  return h('div', { class: 'stack', style: 'gap:14px' }, [...days.entries()].map(([dk, hours]) => h('section', { class: 'day' },
+    h('h3', { class: 'day-h' }, fmtDay([...hours.values()][0][0].kickoff)),
+    [...hours.entries()].map(([hk, games]) => h('div', { class: 'hour' }, h('div', { class: 'hour-h' }, hk + ' – ' + String((+hk.slice(0, 2) + 1) % 24).padStart(2, '0') + ':00', h('span', {}, `${games.length} game${games.length > 1 ? 's' : ''}`)),
+      h('div', { class: 'grid' }, games.map(render)))))));
+}
+
+// ---------- live scores page ----------
+function scoreRow(f) {
+  const live = LIVE_ST.includes(f.status), done = DONE_ST.includes(f.status);
+  const slip = S.picks?.slip?.legs.find((l) => l.fixtureId === f.id);
+  const tip = S.picks?.picks?.find((p) => p.fixtureId === f.id && !p.locked);
+  const leg = slip && withLive({ legs: [slip] }).legs[0];
+  const badge = leg ? h('span', { class: 'sc-slip ' + leg.status }, leg.status === 'won' ? '✓ ' : leg.status === 'lost' ? '✗ ' : '', 'Free slip: ' + leg.tip) : tip ? h('span', { class: 'sc-slip' }, 'Tip: ' + tip.tip) : null;
+  return h('div', { class: 'card sc' + (live ? ' is-live' : '') },
+    h('div', { class: 'sc-time' }, live ? h('span', { class: 'sc-live' }, h('span', { class: 'live-dot' }), f.status === 'HT' ? 'HT' : (f.elapsed || '') + "'") : done ? h('span', {}, 'FT') : VOID_ST.includes(f.status) ? h('span', {}, f.status === 'PST' ? 'Postponed' : 'Off') : h('span', {}, fmtTime(f.kickoff))),
+    h('div', { class: 'sc-teams' },
+      h('div', { class: 'row' }, h('span', { class: 'teamline' }, f.home), h('b', { class: 'score' }, f.hg ?? (live || done ? 0 : ''))),
+      h('div', { class: 'row' }, h('span', { class: 'teamline' }, f.away), h('b', { class: 'score' }, f.ag ?? (live || done ? 0 : ''))),
+      h('div', { class: 'small' }, f.league), badge));
+}
+function renderLive() {
+  const d = S.scores;
+  if (!d) return mount(h('div', { class: 'skeleton' }));
+  const fx = d.fixtures || [];
+  const liveN = fx.filter((f) => LIVE_ST.includes(f.status)).length;
+  const btn = h('button', { class: 'btn ghost', style: 'width:auto;padding:0 16px;height:44px', onclick: async (e) => { e.target.disabled = true; e.target.textContent = 'Refreshing…'; await Promise.all([loadScores(), loadPicks()]); renderLive(); toast('Scores updated'); } }, 'Refresh');
+  mount(h('div', { class: 'stack' },
+    h('div', { class: 'row', style: 'align-items:flex-end' },
+      h('div', {}, h('div', { class: 'eyebrow' }, h('span', { class: 'dot-live' }), liveN ? `${liveN} game${liveN > 1 ? 's' : ''} live now` : 'No games live right now'), h('h1', {}, 'Live scores')), btn),
+    h('p', { class: 'small', style: 'margin:0' }, `Updated ${d.updatedAt ? fmtDT(d.updatedAt) : '—'} · scores refresh about every 15 minutes during matches; this page reloads them every minute. Free-slip games are ticked ✓ or crossed ✗ as soon as they end.`),
+    fx.length ? byDayHour(fx, scoreRow) : h('div', { class: 'panel small' }, 'No games in our six leagues today. Check back on the next match day.')));
+}
+
 function renderPicks() {
   const d = S.picks;
   if (!d) return mount(h('div', { class: 'stack' }, h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' })));
@@ -245,13 +337,13 @@ function renderPicks() {
   const main = h('div', { class: 'stack' },
     h('div', {}, h('div', { class: 'eyebrow' }, h('span', { class: 'dot-live' }), d.source === 'demo' ? 'Real fixtures · saved snapshot' : 'Live fixtures · updated automatically'),
       h('h1', {}, d.slip ? `Free slip · odds ${odds(d.slip.totalOdds)}` : "Today's top picks")),
-    d.slip ? slipCard(d.slip) : null,
-    d.premiumSlip ? slipCard(d.premiumSlip) : null,
+    d.slip ? slipCard(withLive(d.slip)) : null,
+    d.premiumSlip ? slipCard(withLive(d.premiumSlip)) : null,
     d.error && !d.picks.length ? h('div', { class: 'panel' }, 'Fixtures are refreshing — please check back in a few minutes.') : null,
     d.pickOfTheDay ? heroCard(d.pickOfTheDay) : null,
     list.length ? h('h2', {}, 'More predictions') : null,
     list.length ? chips : null,
-    list.length ? h('div', { class: 'grid' }, list.map(pickCard)) : d.picks.length ? h('div', { class: 'panel small' }, 'No more predictions for this league in the next few days.') : null,
+    list.length ? byDayHour(list, pickCard) : d.picks.length ? h('div', { class: 'panel small' }, 'No more predictions for this league in the next few days.') : null,
     lockedCount && !S.user?.premium ? h('a', { class: 'btn ghost', href: '#premium', style: 'display:flex;align-items:center;justify-content:center' }, `Unlock ${lockedCount} more predictions with Premium`) : null);
   mount(h('div', { class: 'layout' }, main, h('aside', { class: 'stack' }, promoPanel())));
 }
@@ -283,7 +375,7 @@ function openMatch(p) {
   const dlg = document.getElementById('sheet');
   const pr = p.probs;
   dlg.replaceChildren(
-    h('div', { class: 'row' }, h('span', { class: 'small' }, `${p.league} · ${when(p.kickoff)}`), h('button', { class: 'icon-btn', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('cross'))),
+    h('div', { class: 'row' }, h('span', { class: 'small' }, `${p.league} · ${fmtDT(p.kickoff)}`), h('button', { class: 'icon-btn', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('cross'))),
     h('div', { class: 'teams-big', style: 'margin-bottom:8px' }, h('div', { class: 'team' }, crest(p.home, 56), p.home), h('div', { class: 'vs' }, 'vs'), h('div', { class: 'team' }, crest(p.away, 56), p.away)),
     h('div', { class: 'stack', style: 'gap:12px' },
       h('section', { class: 'panel' }, h('h2', { id: 'sheetTitle' }, 'Win probability'),
@@ -297,6 +389,9 @@ function openMatch(p) {
           h('div', { class: 'big-odds', style: 'font-size:26px' }, odds(p.odds))),
         p.value != null ? h('div', { class: 'small', style: 'margin-top:6px' }, p.value > 0 ? `Value edge +${Math.round(p.value * 100)}% vs bookmaker` : 'Bookmaker price is below our fair odds — consider the safer option') : null),
       p.xg ? h('p', { class: 'small', style: 'margin:0' }, `Expected goals: ${p.home} ${p.xg.home.toFixed(1)} – ${p.xg.away.toFixed(1)} ${p.away}`) : null,
+      p.alts && p.alts.length ? h('section', { class: 'panel' }, h('h2', {}, 'Alternative bets'),
+        p.alts.map((a) => h('div', { class: 'mk-row', style: 'grid-template-columns:96px minmax(0,1fr) 42px 44px' },
+          h('span', { class: 'small', style: 'font-weight:700;color:var(--accent)' }, a.kind), h('span', { class: 'mk-label' }, a.label), h('span', { class: 'mk-pct' }, pct(a.probability)), h('span', { class: 'mk-odds' }, odds(a.odds))))) : null,
       p.books ? booksPanel(p) : null,
       p.markets ? marketsPanel(p) : null,
       p.doubleChance ? h('section', { class: 'panel row' },
@@ -432,9 +527,10 @@ async function route() {
   document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === page));
   if (page === 'account') { openAccount(); history.replaceState(null, '', '#picks'); return route(); }
   try {
-    if (page === 'results') { renderResults(); await loadResults(); renderResults(); }
+    if (page === 'live') { renderLive(); await Promise.all([loadScores(), S.picks ? null : loadPicks()]); renderLive(); }
+    else if (page === 'results') { renderResults(); await loadResults(); renderResults(); }
     else if (page === 'premium') { renderPremium(); await loadPlans(); renderPremium(); }
-    else { renderPicks(); if (!S.picks) await loadPicks(); renderPicks(); }
+    else { renderPicks(); await Promise.all([S.picks ? null : loadPicks(), S.scores ? null : loadScores()]); renderPicks(); }
   } catch (e) {
     mount(h('div', { class: 'panel' }, 'Could not load — check your connection and try again.'));
   }
@@ -443,7 +539,7 @@ async function route() {
 document.getElementById('accountBtn').addEventListener('click', () => openAccount());
 const curSel = document.getElementById('curSel'); curSel.value = S.cur; curSel.addEventListener('change', (e) => setCur(e.target.value));
 document.getElementById('sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') e.target.close(); });
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); });
 
 (async function init() {
   const q = new URLSearchParams(location.search);
@@ -455,10 +551,13 @@ window.addEventListener('hashchange', route);
   route();
   let last = Date.now();
   setInterval(async () => {
-    const s = S.picks?.slip;
-    const busy = s && s.legs.some((l) => legStatus(l) === 'live');
+    const busy = (S.scores?.fixtures || []).some((f) => LIVE_ST.includes(f.status) || (f.status === 'NS' && Math.abs(new Date(f.kickoff) - Date.now()) < 20 * 60e3));
     if (Date.now() - last < (busy ? 60e3 : 5 * 60e3) || document.hidden) return;
     last = Date.now();
-    try { await loadPicks(); if ((location.hash || '#picks') === '#picks') renderPicks(); } catch (e) {}
+    try {
+      await Promise.all([loadPicks(), loadScores()]);
+      const pg = (location.hash || '#picks').slice(1);
+      if (pg === 'picks') renderPicks(); else if (pg === 'live') renderLive();
+    } catch (e) {}
   }, 15e3);
 })();

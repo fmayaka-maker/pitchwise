@@ -14,3 +14,12 @@ CREATE TABLE IF NOT EXISTS payments (
   paid_at TEXT
 );
 CREATE INDEX IF NOT EXISTS payments_email ON payments(email);
+CREATE TABLE IF NOT EXISTS cache (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS api_budget (
+  day TEXT PRIMARY KEY,
+  used INTEGER NOT NULL DEFAULT 0
+);

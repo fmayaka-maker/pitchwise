@@ -29,11 +29,12 @@ const write = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const day = (d) => d.toISOString().slice(0, 10);
 const pct = (s) => Number(String(s || '0').replace('%', '')) || 0;
+const scoreRow = (f, league) => ({ id: f.fixture.id, league, kickoff: f.fixture.date, home: f.teams.home.name, away: f.teams.away.name, status: f.fixture.status.short, elapsed: f.fixture.status.elapsed, hg: f.goals.home, ag: f.goals.away });
 const outcomeOf = (hg, ag) => (hg > ag ? 'home' : hg < ag ? 'away' : 'draw');
 
 let calls = 0;
 // API-Football free plan: 100 calls a day, dates from yesterday to tomorrow, no 'ids' lookups.
-const DAILY_BUDGET = Number(process.env.API_DAILY_BUDGET || 90);
+const DAILY_BUDGET = Number(process.env.API_DAILY_BUDGET || 60); // the rest is kept for the site's live scores
 let budget = { day: '', used: 0 };
 const spare = () => DAILY_BUDGET - budget.used;
 async function api(p, params) {
@@ -56,7 +57,7 @@ async function api(p, params) {
 // ---------- fixtures + predictions ----------
 async function liveData(state) {
   const now = new Date();
-  const upcoming = [], recent = [];
+  const upcoming = [], recent = [], all = [];
   for (let i = -1; i <= DAYS_AHEAD; i++) { // one call per date covers all leagues
     let list = [];
     try { list = await api('/fixtures', { date: day(new Date(now.getTime() + i * 864e5)), timezone: 'UTC' }); }
@@ -65,6 +66,7 @@ async function liveData(state) {
       const league = LEAGUES[f.league.id];
       if (!league) continue;
       const s = f.fixture.status.short;
+      all.push(scoreRow(f, league));
       if (['NS', 'TBD'].includes(s) && new Date(f.fixture.date) > now) upcoming.push({ id: f.fixture.id, league, kickoff: f.fixture.date, home: f.teams.home.name, away: f.teams.away.name });
       if (DONE.includes(s)) recent.push({ id: f.fixture.id, league, date: f.fixture.date.slice(0, 10), home: f.teams.home.name, away: f.teams.away.name, hg: f.goals.home, ag: f.goals.away });
     }
@@ -73,7 +75,7 @@ async function liveData(state) {
   for (const f of upcoming) {
     const c = cache[f.id];
     const soon = new Date(f.kickoff) - now < 8 * 3600e3;
-    if ((!c || Date.now() - c.at > (soon ? 5 : 24) * 3600e3) && spare() > 4) {
+    if ((!c || Date.now() - c.at > 24 * 3600e3) && spare() > 4) {
       try {
         const [p] = await api('/predictions', { fixture: f.id });
         const entry = { at: Date.now(), probs: p ? { home: pct(p.predictions.percent.home), draw: pct(p.predictions.percent.draw), away: pct(p.predictions.percent.away) } : null, bookOdds: null };
@@ -92,7 +94,7 @@ async function liveData(state) {
   for (const id of Object.keys(cache)) if (!upcoming.find((f) => String(f.id) === id)) delete cache[id];
   state.cache = cache;
   recent.sort((a, b) => b.date.localeCompare(a.date));
-  return { upcoming: upcoming.filter((f) => f.probs), recent, source: 'live' };
+  return { upcoming: upcoming.filter((f) => f.probs), recent, all, source: 'live' };
 }
 
 function demoData() {
@@ -110,9 +112,23 @@ function toPick(f) {
   return {
     fixtureId: f.id, league: f.league, kickoff: f.kickoff, home: f.home, away: f.away, probs, xg, marketBacked,
     code: main.code, market: main.group, tip: main.label, probability: main.probability,
-    fairOdds: main.fairOdds, bookOdds: main.bookOdds, bestBook: main.bestBook, books: main.books, odds: main.odds, value: main.value, markets,
+    fairOdds: main.fairOdds, bookOdds: main.bookOdds, bestBook: main.bestBook, books: main.books, alts: alternativesFor(markets, main), odds: main.odds, value: main.value, markets,
   };
 }
+
+// Alternative bets for a chosen market: a safer option, a bigger-odds option and a goals option
+function alternativesFor(markets, main) {
+  const others = markets.filter((m) => m.code !== main.code);
+  const out = [];
+  const safer = others.filter((m) => m.probability >= main.probability + 3 && m.odds >= 1.05).sort((a, b) => b.odds - a.odds)[0];
+  if (safer) out.push({ kind: 'Safer', ...pickFields(safer) });
+  const bigger = others.filter((m) => m.odds >= main.odds * 1.3 && m.odds <= 3.6 && m.probability >= 30).sort((a, b) => b.probability - a.probability)[0];
+  if (bigger) out.push({ kind: 'Bigger odds', ...pickFields(bigger) });
+  const goals = others.filter((m) => ['Total goals', 'Both teams to score', 'Team goals'].includes(m.group) && m.group !== main.group && m.odds >= 1.15 && !out.find((o) => o.code === m.code)).sort((a, b) => b.probability - a.probability)[0];
+  if (goals) out.push({ kind: 'Goals market', ...pickFields(goals) });
+  return out;
+}
+const pickFields = (m) => ({ code: m.code, group: m.group, label: m.label, probability: m.probability, odds: m.odds, bestBook: m.bestBook || null });
 
 // ---------- the free slip ----------
 // 4 games, total odds as close as possible to the target (just above it), preferring games that
@@ -201,7 +217,7 @@ function makeSlip(chosen, kind) {
   const legs = chosen.sort((a, b) => a.g.kickoff.localeCompare(b.g.kickoff)).map(({ g, m }) => ({
     fixtureId: g.fixtureId, league: g.league, kickoff: g.kickoff, home: g.home, away: g.away, probs: g.probs, xg: g.xg,
     code: m.code, market: m.group, tip: m.label, probability: m.probability, source: m.source, odds: m.odds, fairOdds: m.fairOdds, bookOdds: m.bookOdds, bestBook: m.bestBook, books: m.books,
-    markets: g.markets, status: 'pending', score: null, minute: null,
+    markets: g.markets, alts: alternativesFor(g.markets, m), status: 'pending', score: null, minute: null,
   }));
   return {
     id: kind + '-' + legs[0].kickoff.slice(0, 10) + '-' + legs.map((l) => l.fixtureId).join('').slice(-6), kind,
@@ -335,6 +351,12 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
 
   if (await updateFx(state)) publish = true;
   if (!fs.existsSync(path.join(OUT, 'fx.json')) && state.fx) { write(path.join(OUT, 'fx.json'), state.fx); publish = true; }
+
+  // live scores snapshot (the Cloudflare site also fetches fresher scores itself)
+  if (data) {
+    const rows = data.all || data.upcoming.map((f) => ({ id: f.id, league: f.league, kickoff: f.kickoff, home: f.home, away: f.away, status: 'NS', elapsed: null, hg: null, ag: null }));
+    write(path.join(OUT, 'scores.json'), { updatedAt: new Date().toISOString(), source: data.source, fixtures: rows.sort((a, b) => a.kickoff.localeCompare(b.kickoff)) });
+  }
 
   // 4) Publish
   if (publish) {
