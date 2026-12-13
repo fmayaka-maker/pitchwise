@@ -163,3 +163,16 @@ dialog::backdrop{background:rgba(3,6,10,.7)}
 .sc-slip{align-self:flex-start;margin-top:4px;font-size:11px;font-weight:600;border-radius:8px;padding:2px 8px;background:var(--accent-bg);color:var(--accent);border:1px solid var(--accent-line)}
 .sc-slip.lost{background:var(--lost-bg);color:var(--lost);border-color:var(--lost-line)}
 .sc-slip.live{background:#0F2A22;color:var(--live);border-color:#1F5A49}
+.tabbar{grid-template-columns:repeat(5,minmax(0,1fr))}
+.tb-ic{position:relative;display:inline-flex}
+.badge-n{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;border-radius:8px;background:var(--accent);color:var(--accent-ink);font:700 10px Inter,sans-serif;padding:0 4px}
+.tb-ic .badge-n{position:absolute;top:-6px;right:-10px}
+.badge-n[hidden]{display:none}
+button.alt{cursor:pointer}button.alt:hover{border-color:var(--accent);color:var(--accent)}
+.linkbtn{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer}.linkbtn:hover{color:var(--accent)}
+.leg-side .linkbtn{font-size:11px;color:var(--muted);text-decoration:underline}
+.addbet{align-self:flex-start;margin-top:6px;height:32px;padding:0 12px;border-radius:9px;border:1px solid var(--accent-line);background:var(--accent-bg);color:var(--accent);font-weight:700;font-size:12px}
+.picker{display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow:auto}
+.pick-row{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:44px;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text);text-align:left}
+.pick-row:hover{border-color:var(--accent)}
+.leg-ic.waiting{background:var(--line)}

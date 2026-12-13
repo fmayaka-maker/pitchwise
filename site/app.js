@@ -154,6 +154,103 @@ function withLive(slip) {
   const status = st.includes('lost') ? 'lost' : st.every((x) => x === 'won' || x === 'void') ? 'won' : st.some((x) => x === 'live' || x === 'won') ? 'live' : 'pending';
   return { ...slip, legs, status };
 }
+// ---------- My Bets: bets the visitor chose, tracked live on this device ----------
+const MARKET_LIST = (home, away) => [
+  ['1', `${home} to win`], ['X', 'Draw'], ['2', `${away} to win`],
+  ['1X', `${home} or draw`], ['X2', `${away} or draw`], ['12', 'Either team to win (no draw)'],
+  ['DNB1', `${home} (draw no bet)`], ['DNB2', `${away} (draw no bet)`],
+  ['O1.5', 'Over 1.5 goals'], ['U1.5', 'Under 1.5 goals'], ['O2.5', 'Over 2.5 goals'], ['U2.5', 'Under 2.5 goals'],
+  ['O3.5', 'Over 3.5 goals'], ['U3.5', 'Under 3.5 goals'], ['GG', 'Both teams to score'], ['NG', 'Not both teams to score'],
+  ['H0.5', `${home} to score`], ['A0.5', `${away} to score`], ['H1.5', `${home} over 1.5 goals`], ['A1.5', `${away} over 1.5 goals`],
+];
+function readBets() { try { return JSON.parse(localStorage.getItem('pw_mybets') || '[]'); } catch (e) { return S.mybetsMem || []; } }
+function saveBets(list) { S.mybetsMem = list; try { localStorage.setItem('pw_mybets', JSON.stringify(list)); } catch (e) {} updateBetCount(); }
+function updateBetCount() {
+  const n = readBets().filter((b) => !['won', 'lost', 'void'].includes(betState(b).status)).length;
+  document.querySelectorAll('[data-betcount]').forEach((el) => { el.textContent = n ? String(n) : ''; el.hidden = !n; });
+}
+function addBet(game, m, silent) {
+  const list = readBets();
+  if (list.find((b) => b.fixtureId === game.fixtureId && b.code === m.code)) { if (!silent) toast('Already in My Bets'); return false; }
+  list.push({ id: game.fixtureId + ':' + m.code, fixtureId: game.fixtureId, league: game.league, kickoff: game.kickoff, home: game.home, away: game.away, code: m.code, label: m.label, odds: m.odds ? +m.odds : null, addedAt: new Date().toISOString() });
+  saveBets(list);
+  if (!silent) toast('Added to My Bets — tracking live');
+  return true;
+}
+function removeBet(id) { saveBets(readBets().filter((b) => b.id !== id)); }
+// live state of one bet from the scores feed
+function betState(b) {
+  const f = (S.scores?.fixtures || []).find((x) => x.id === b.fixtureId);
+  if (!f) return { status: new Date(b.kickoff) <= new Date() ? 'waiting' : 'pending' };
+  if (DONE_ST.includes(f.status) && f.hg != null) return { status: settleMarket(b.code, f.hg, f.ag) || 'pending', score: [f.hg, f.ag], minute: 'FT' };
+  if (LIVE_ST.includes(f.status)) {
+    // show whether the bet is winning right now, if the game ended at this score
+    const now = settleMarket(b.code, f.hg ?? 0, f.ag ?? 0);
+    return { status: 'live', score: [f.hg ?? 0, f.ag ?? 0], minute: f.status === 'HT' ? 'HT' : (f.elapsed || '') + "'", winningNow: now === 'won' };
+  }
+  if (VOID_ST.includes(f.status)) return { status: 'void', minute: f.status === 'PST' ? 'Postponed' : 'Off' };
+  return { status: 'pending' };
+}
+// bet picker for any game
+function openBetPicker(game, priced) {
+  const dlg = document.getElementById('sheet');
+  const odd = h('input', { class: 'input', type: 'number', inputmode: 'decimal', min: '1.01', step: '0.01', placeholder: 'e.g. 1.85' });
+  const list = priced && priced.length ? priced : MARKET_LIST(game.home, game.away).map(([code, label]) => ({ code, label }));
+  dlg.replaceChildren(h('div', { class: 'stack', style: 'gap:10px' },
+    h('div', { class: 'row' }, h('h2', { id: 'sheetTitle' }, 'Add a bet'), h('button', { class: 'icon-btn', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('cross'))),
+    h('div', { class: 'small' }, `${game.home} v ${game.away} · ${game.league} · ${fmtDT(game.kickoff)}`),
+    priced && priced.length ? null : h('label', { class: 'field' }, 'Your bookmaker odds (optional, used for total odds and returns)', odd),
+    h('div', { class: 'picker' }, list.map((m) => h('button', { class: 'pick-row', onclick: () => { addBet(game, { ...m, odds: m.odds || (Number(odd.value) > 1 ? Number(odd.value) : null) }); dlg.close(); if ((location.hash || '').slice(1) === 'mybets') renderMyBets(); } },
+      h('span', {}, m.label), h('span', { class: 'small' }, m.probability ? pct(m.probability) + ' · ' + odds(m.odds) : '+ Add'))))));
+  dlg.showModal();
+}
+
+// ---------- My Bets page ----------
+function renderMyBets() {
+  const bets = readBets().sort((a, b) => a.kickoff.localeCompare(b.kickoff));
+  const states = bets.map(betState);
+  const won = states.filter((x) => x.status === 'won').length, lost = states.filter((x) => x.status === 'lost').length;
+  const live = states.filter((x) => x.status === 'live').length;
+  const total = bets.reduce((p, b, i) => (b.odds && states[i].status !== 'void' ? p * b.odds : p), 1);
+  const priced = bets.some((b) => b.odds);
+  const status = !bets.length ? null : lost ? 'lost' : states.every((x) => x.status === 'won' || x.status === 'void') ? 'won' : 'open';
+  const c = CUR[S.cur];
+  const out = h('b', { class: 'ret-main' });
+  const stake = h('input', { class: 'input', type: 'number', inputmode: 'decimal', min: '0', step: String(c.step), value: String(S.myStake ?? c.stake), 'aria-label': 'Stake',
+    oninput: (e) => { S.myStake = e.target.value; out.textContent = money((Number(e.target.value) || 0) * total, S.cur); } });
+  out.textContent = money((Number(stake.value) || 0) * total, S.cur);
+  mount(h('div', { class: 'stack' },
+    h('div', { class: 'row', style: 'align-items:flex-end' },
+      h('div', {}, h('div', { class: 'eyebrow' }, h('span', { class: 'dot-live' }), live ? `${live} of your bets live now · auto-updating` : 'Auto-updates while games are on'), h('h1', {}, 'My Bets')),
+      h('button', { class: 'btn ghost', style: 'width:auto;padding:0 16px;height:44px', onclick: async (e) => { e.target.disabled = true; await loadScores(); renderMyBets(); toast('Scores updated'); } }, 'Refresh')),
+    bets.length ? h('div', { class: 'slip' },
+      status === 'won' ? h('div', { class: 'slip-banner won' }, icon('check'), `All ${bets.length} bets won`) : status === 'lost' ? h('div', { class: 'slip-banner lost' }, icon('cross'), `${lost} lost · ${won} won of ${bets.length}`) : h('div', { class: 'slip-banner live' }, h('span', { class: 'live-dot' }), `${won} won · ${lost} lost · ${bets.length - won - lost} to play`),
+      h('div', { class: 'legs' }, bets.map((b, i) => myBetRow(b, states[i]))),
+      priced ? h('div', { class: 'stakebox' }, h('label', { class: 'field', style: 'flex:0 0 130px' }, 'Stake (' + S.cur + ')', stake),
+        h('div', { class: 'returns' }, h('span', { class: 'small' }, `Total odds ${odds(total)} · possible return`), out)) : null,
+      h('div', { class: 'row', style: 'gap:8px' },
+        h('button', { class: 'btn ghost', onclick: () => { saveBets(readBets().filter((b) => !['won', 'lost', 'void'].includes(betState(b).status))); renderMyBets(); } }, 'Clear finished'),
+        h('button', { class: 'btn ghost', onclick: () => { saveBets([]); renderMyBets(); } }, 'Clear all')))
+    : h('div', { class: 'panel stack', style: 'gap:10px' }, h('b', {}, 'No bets chosen yet'),
+        h('p', { class: 'small', style: 'margin:0' }, 'Tap "+ Bet" on any game in Live, "Track this slip" on the free slip, or "+" next to any market or alternative. Your chosen bets then update here automatically with the live score and get ✓ or ✗ when the game ends.'),
+        h('a', { class: 'btn', href: '#live', style: 'display:flex;align-items:center;justify-content:center' }, 'Choose games')),
+    h('p', { class: 'note' }, 'Saved on this device only. Pitchwise doesn’t place bets — use your bookmaker. 18+, bet responsibly.')));
+}
+function myBetRow(b, st) {
+  const s = st.status;
+  const icls = s === 'waiting' ? 'pending' : s;
+  const ic = h('span', { class: 'leg-ic ' + icls, 'aria-label': s }); ic.innerHTML = LEG_ICON[icls] || LEG_ICON.pending;
+  const right = s === 'live' ? h('span', { class: 'leg-score live' }, `${st.score[0]}–${st.score[1]}`, h('small', {}, ' ' + st.minute))
+    : st.score ? h('span', { class: 'leg-score' }, `FT ${st.score[0]}–${st.score[1]}`) : h('span', { class: 'small', style: 'text-align:right' }, s === 'void' ? st.minute : fmtDT(b.kickoff));
+  return h('div', { class: 'leg ' + icls },
+    ic,
+    h('span', { class: 'leg-main' }, h('span', { class: 'teamline' }, `${b.home} v ${b.away}`), h('span', { class: 'small' }, b.league), h('b', { style: 'font-size:14px' }, b.label),
+      s === 'live' ? h('span', { class: 'small', style: `color:${st.winningNow ? 'var(--live)' : 'var(--lost)'};font-weight:600` }, st.winningNow ? 'Winning right now' : 'Not winning right now') : null,
+      s === 'waiting' ? h('span', { class: 'small' }, 'Kicked off — score coming') : null),
+    h('span', { class: 'leg-side' }, b.odds ? h('span', { class: 'odds' }, odds(b.odds)) : null, right,
+      h('button', { class: 'linkbtn', 'aria-label': 'Remove bet', onclick: () => { removeBet(b.id); renderMyBets(); } }, 'Remove')));
+}
+
 async function loadScores() { try { S.scores = await api('/api/scores'); } catch (e) { S.scores = S.scores || { fixtures: [] }; } }
 
 // ---------- data ----------
@@ -215,7 +312,7 @@ function slipLeg(l) {
   }
   return h('button', { class: 'leg ' + st, onclick: () => openMatch(l) }, ic,
     h('span', { class: 'leg-main' }, h('span', { class: 'teamline' }, `${l.home} v ${l.away}`), h('span', { class: 'small' }, `${l.league} · ${l.market || 'Match result'}`), h('b', { style: 'font-size:14px' }, l.tip),
-      l.alts && l.alts.length && st === 'pending' ? h('span', { class: 'alts' }, h('span', { class: 'alts-t' }, 'Alternatives:'), l.alts.map((a) => h('span', { class: 'alt' }, `${a.label} @ ${odds(a.odds)} (${pct(a.probability)})`))) : null,
+      l.alts && l.alts.length && st === 'pending' ? h('span', { class: 'alts' }, h('span', { class: 'alts-t' }, 'Alternatives:'), l.alts.map((a) => h('button', { class: 'alt', onclick: (e) => { e.stopPropagation(); addBet(l, a); } }, `+ ${a.label} @ ${odds(a.odds)} (${pct(a.probability)})`))) : null,
       l.probability ? h('span', { class: 'leg-chance' }, h('span', { class: 'bar' }, h('i', { style: `width:${l.probability}%` })), h('span', {}, pct(l.probability) + ' chance')) : null),
     h('span', { class: 'leg-side' }, h('span', { class: 'odds' }, odds(l.odds)), l.bestBook ? h('span', { class: 'book' }, l.bestBook) : null, right));
 }
@@ -255,6 +352,7 @@ function slipCard(s, compact) {
     banner,
     h('div', { class: 'legs' }, s.legs.map(slipLeg)),
     compact || hidden ? null : stakeBox(s),
+    compact || hidden ? null : h('button', { class: 'btn ghost', onclick: () => { const n = s.legs.filter((l) => addBet(l, { code: l.code, label: l.tip, odds: l.odds }, true)).length; toast(n ? `Tracking ${n} game${n > 1 ? 's' : ''} in My Bets` : 'Already in My Bets'); } }, 'Track this slip in My Bets'),
     hidden && !compact ? h('a', { class: 'btn', href: '#premium', style: 'display:flex;align-items:center;justify-content:center' }, 'Unlock the big-odds slip') : null,
     compact || hidden ? null : h('p', { class: 'small', style: 'margin:0' }, premium
       ? `Bigger odds, bigger risk: about a ${Math.round(s.chance)}% chance all ${s.legs.length} win.`
@@ -312,7 +410,12 @@ function scoreRow(f) {
     h('div', { class: 'sc-teams' },
       h('div', { class: 'row' }, h('span', { class: 'teamline' }, f.home), h('b', { class: 'score' }, f.hg ?? (live || done ? 0 : ''))),
       h('div', { class: 'row' }, h('span', { class: 'teamline' }, f.away), h('b', { class: 'score' }, f.ag ?? (live || done ? 0 : ''))),
-      h('div', { class: 'small' }, f.league), badge));
+      h('div', { class: 'small' }, f.league), badge,
+      !DONE_ST.includes(f.status) ? h('button', { class: 'addbet', onclick: () => {
+        const g = { fixtureId: f.id, league: f.league, kickoff: f.kickoff, home: f.home, away: f.away };
+        const known = S.picks?.slip?.legs.find((l) => l.fixtureId === f.id && l.markets) || S.picks?.picks?.find((p) => p.fixtureId === f.id && p.markets);
+        openBetPicker(g, known ? known.markets : null);
+      } }, '+ Bet') : null));
 }
 function renderLive() {
   const d = S.scores;
@@ -362,10 +465,10 @@ function booksPanel(p) {
 function marketsPanel(p) {
   const groups = [...new Set(p.markets.map((m) => m.group))];
   return h('section', { class: 'panel' }, h('h2', {}, 'All markets'),
-    h('p', { class: 'small', style: 'margin:4px 0 8px' }, 'Chance from our score model · odds are the best price across major bookmakers where available, otherwise fair odds.'),
+    h('p', { class: 'small', style: 'margin:4px 0 8px' }, 'Tap any market to add it to My Bets. Chance from our score model · odds are the best price across major bookmakers where available, otherwise fair odds.'),
     groups.map((g) => h('div', { class: 'mk-group' }, h('div', { class: 'mk-title' }, g),
       p.markets.filter((m) => m.group === g).map((m) => h('div', { class: 'mk-row' + (m.code === p.code ? ' on' : '') },
-        h('span', { class: 'mk-label' }, m.label, m.code === p.code ? h('span', { class: 'tag-free', style: 'color:var(--accent);border-color:var(--accent-line)' }, 'PICK') : null),
+        h('button', { class: 'mk-label linkbtn', style: 'text-align:left', onclick: () => addBet(p, m) }, '+ ' + m.label, m.code === p.code ? h('span', { class: 'tag-free', style: 'color:var(--accent);border-color:var(--accent-line)' }, 'PICK') : null),
         h('span', { class: 'mk-bar' }, h('i', { style: `width:${m.probability}%` })),
         h('span', { class: 'mk-pct' }, pct(m.probability)),
         h('span', { class: 'mk-odds' }, odds(m.odds), m.bestBook ? h('small', {}, m.bestBook) : null))))));
@@ -391,7 +494,7 @@ function openMatch(p) {
       p.xg ? h('p', { class: 'small', style: 'margin:0' }, `Expected goals: ${p.home} ${p.xg.home.toFixed(1)} – ${p.xg.away.toFixed(1)} ${p.away}`) : null,
       p.alts && p.alts.length ? h('section', { class: 'panel' }, h('h2', {}, 'Alternative bets'),
         p.alts.map((a) => h('div', { class: 'mk-row', style: 'grid-template-columns:96px minmax(0,1fr) 42px 44px' },
-          h('span', { class: 'small', style: 'font-weight:700;color:var(--accent)' }, a.kind), h('span', { class: 'mk-label' }, a.label), h('span', { class: 'mk-pct' }, pct(a.probability)), h('span', { class: 'mk-odds' }, odds(a.odds))))) : null,
+          h('span', { class: 'small', style: 'font-weight:700;color:var(--accent)' }, a.kind), h('button', { class: 'mk-label linkbtn', style: 'text-align:left', onclick: () => addBet(p, a) }, '+ ' + a.label), h('span', { class: 'mk-pct' }, pct(a.probability)), h('span', { class: 'mk-odds' }, odds(a.odds))))) : null,
       p.books ? booksPanel(p) : null,
       p.markets ? marketsPanel(p) : null,
       p.doubleChance ? h('section', { class: 'panel row' },
@@ -527,7 +630,8 @@ async function route() {
   document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === page));
   if (page === 'account') { openAccount(); history.replaceState(null, '', '#picks'); return route(); }
   try {
-    if (page === 'live') { renderLive(); await Promise.all([loadScores(), S.picks ? null : loadPicks()]); renderLive(); }
+    if (page === 'mybets') { renderMyBets(); await Promise.all([loadScores(), S.picks ? null : loadPicks()]); renderMyBets(); }
+    else if (page === 'live') { renderLive(); await Promise.all([loadScores(), S.picks ? null : loadPicks()]); renderLive(); }
     else if (page === 'results') { renderResults(); await loadResults(); renderResults(); }
     else if (page === 'premium') { renderPremium(); await loadPlans(); renderPremium(); }
     else { renderPicks(); await Promise.all([S.picks ? null : loadPicks(), S.scores ? null : loadScores()]); renderPicks(); }
@@ -549,15 +653,18 @@ window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); })
   }
   await loadFx();
   route();
+  loadScores().then(updateBetCount);
   let last = Date.now();
   setInterval(async () => {
+    const mine = new Set(readBets().map((b) => b.fixtureId));
     const busy = (S.scores?.fixtures || []).some((f) => LIVE_ST.includes(f.status) || (f.status === 'NS' && Math.abs(new Date(f.kickoff) - Date.now()) < 20 * 60e3));
     if (Date.now() - last < (busy ? 60e3 : 5 * 60e3) || document.hidden) return;
     last = Date.now();
     try {
       await Promise.all([loadPicks(), loadScores()]);
       const pg = (location.hash || '#picks').slice(1);
-      if (pg === 'picks') renderPicks(); else if (pg === 'live') renderLive();
+      if (pg === 'picks') renderPicks(); else if (pg === 'live') renderLive(); else if (pg === 'mybets') renderMyBets();
+      updateBetCount();
     } catch (e) {}
   }, 15e3);
 })();

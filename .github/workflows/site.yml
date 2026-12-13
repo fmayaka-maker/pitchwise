@@ -65,6 +65,8 @@ jobs:
           PAYSTACK_SECRET_KEY: ${{ secrets.PAYSTACK_SECRET_KEY }}
           API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
           PROJECT: ${{ vars.CLOUDFLARE_PAGES || 'pitchwise' }}
+          LIVE_TTL_MIN: ${{ vars.LIVE_TTL_MIN || '15' }}
+          LIVE_DAILY_BUDGET: ${{ vars.LIVE_DAILY_BUDGET || '40' }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::notice::Cloudflare secrets not set yet - skipping the Cloudflare site."; exit 0
@@ -82,7 +84,7 @@ jobs:
           # 1) database for Premium members (created once)
           if ! wrangler d1 list --json | grep -q '"name": *"pitchwise"'; then wrangler d1 create pitchwise; fi
           DB_ID=$(wrangler d1 list --json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);console.log((j.find(x=>x.name==='pitchwise')||{}).uuid||'')})")
-          printf 'name = "%s"\npages_build_output_dir = "site"\ncompatibility_date = "2024-11-01"\n\n[[d1_databases]]\nbinding = "DB"\ndatabase_name = "pitchwise"\ndatabase_id = "%s"\n' "$PROJECT" "$DB_ID" > wrangler.toml
+          printf 'name = "%s"\npages_build_output_dir = "site"\ncompatibility_date = "2024-11-01"\n\n[[d1_databases]]\nbinding = "DB"\ndatabase_name = "pitchwise"\ndatabase_id = "%s"\n\n[vars]\nLIVE_TTL_MIN = "%s"\nLIVE_DAILY_BUDGET = "%s"\n' "$PROJECT" "$DB_ID" "$LIVE_TTL_MIN" "$LIVE_DAILY_BUDGET" > wrangler.toml
           wrangler d1 execute pitchwise --remote --file cloudflare/schema.sql >/dev/null
           # 2) the Pages project (created once)
           wrangler pages project create "$PROJECT" --production-branch main 2>/dev/null || true

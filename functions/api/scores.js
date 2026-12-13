@@ -19,7 +19,8 @@ export async function onRequestGet({ env }) {
   try { cached = await env.DB.prepare('SELECT value, at FROM cache WHERE key = ?').bind(key).first(); } catch (e) { /* table not ready */ }
   let data = cached ? JSON.parse(cached.value) : null;
   const age = cached ? now - cached.at : Infinity;
-  const ttl = data && isBusy(data.fixtures, now) ? 15 * 60e3 : 60 * 60e3;
+  // during matches: LIVE_TTL_MIN (15 on the free API plan; set 1–2 on a paid plan for near-live scores)
+  const ttl = data && isBusy(data.fixtures, now) ? Number(env.LIVE_TTL_MIN || 15) * 60e3 : 60 * 60e3;
   const budget = Number(env.LIVE_DAILY_BUDGET || 40);
 
   if (env.API_FOOTBALL_KEY && age > ttl) {
