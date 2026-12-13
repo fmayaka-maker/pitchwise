@@ -439,9 +439,9 @@ function renderPicks() {
   const lockedCount = d.picks.filter((p) => p.locked).length;
   const main = h('div', { class: 'stack' },
     h('div', {}, h('div', { class: 'eyebrow' }, h('span', { class: 'dot-live' }), d.source === 'demo' ? 'Real fixtures · saved snapshot' : 'Live fixtures · updated automatically'),
-      h('h1', {}, d.slip ? `Free slip · odds ${odds(d.slip.totalOdds)}` : "Today's top picks")),
-    d.slip ? slipCard(withLive(d.slip)) : null,
-    d.premiumSlip ? slipCard(withLive(d.premiumSlip)) : null,
+      h('h1', {}, 'New free slip every day')),
+    ...(d.freeSlips && d.freeSlips.length ? d.freeSlips : d.slip ? [d.slip] : []).map((x) => h('div', { class: 'stack', style: 'gap:8px' }, h('h2', { class: 'slip-day' }, (x.date ? dayTitle(x.date) : 'Free slip')), slipCard(withLive(x)))),
+    ...(d.premiumSlips && d.premiumSlips.length ? d.premiumSlips : d.premiumSlip ? [d.premiumSlip] : []).map((x) => slipCard(withLive(x))),
     d.error && !d.picks.length ? h('div', { class: 'panel' }, 'Fixtures are refreshing — please check back in a few minutes.') : null,
     d.pickOfTheDay ? heroCard(d.pickOfTheDay) : null,
     list.length ? h('h2', {}, 'More predictions') : null,
@@ -505,6 +505,47 @@ function openMatch(p) {
 }
 
 // ---------- results ----------
+// ---------- calendar of past picks ----------
+const dayKey = (dt) => dt.toLocaleDateString('en-CA', { timeZone: TZ });
+function dayTitle(day) {
+  const t = dayKey(new Date()), tm = dayKey(new Date(Date.now() + 864e5)), y = dayKey(new Date(Date.now() - 864e5));
+  const label = new Date(day + 'T12:00:00Z').toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+  return (day === t ? "Today's free slip · " : day === tm ? "Tomorrow's free slip · " : day === y ? "Yesterday's free slip · " : 'Free slip · ') + label;
+}
+function dayStatus(entry) {
+  const x = entry && entry.safe;
+  if (!x) return null;
+  const st = x.legs.map((l) => l.status);
+  if (st.includes('lost')) return 'lost';
+  if (st.length && st.every((v) => v === 'won' || v === 'void')) return 'won';
+  return x.legs.some((l) => new Date(l.kickoff) <= new Date()) ? 'live' : 'pending';
+}
+function calendar(days) {
+  const sel = S.calDay || dayKey(new Date());
+  const [yy, mm] = (S.calMonth || sel.slice(0, 7)).split('-').map(Number);
+  const first = new Date(Date.UTC(yy, mm - 1, 1));
+  const lead = (first.getUTCDay() + 6) % 7; // Monday first
+  const count = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+  const today = dayKey(new Date());
+  const cells = [];
+  for (let i = 0; i < lead; i++) cells.push(h('span', { class: 'cal-c empty' }));
+  for (let d = 1; d <= count; d++) {
+    const key = `${yy}-${String(mm).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const st = dayStatus(days[key]);
+    cells.push(h('button', { class: `cal-c ${st || 'none'}${key === sel ? ' sel' : ''}${key === today ? ' today' : ''}`, 'aria-label': `${key}: ${st || 'no slip'}`, 'aria-pressed': String(key === sel), disabled: !days[key],
+      onclick: () => { S.calDay = key; renderResults(); } }, h('span', { class: 'cal-n' }, String(d)), h('span', { class: 'cal-i' }, st === 'won' ? '✓' : st === 'lost' ? '✗' : st === 'live' ? '●' : st === 'pending' ? '○' : '')));
+  }
+  const shift = (n) => { const dt = new Date(Date.UTC(yy, mm - 1 + n, 1)); S.calMonth = dt.toISOString().slice(0, 7); renderResults(); };
+  const keys = Object.keys(days).filter((k) => k.startsWith(`${yy}-${String(mm).padStart(2, '0')}`));
+  const won = keys.filter((k) => dayStatus(days[k]) === 'won').length, lost = keys.filter((k) => dayStatus(days[k]) === 'lost').length;
+  return h('section', { class: 'panel cal' },
+    h('div', { class: 'row' }, h('button', { class: 'icon-btn', 'aria-label': 'Previous month', onclick: () => shift(-1) }, '‹'),
+      h('div', { style: 'text-align:center' }, h('b', {}, first.toLocaleDateString([], { month: 'long', year: 'numeric', timeZone: 'UTC' })), h('div', { class: 'small' }, `Free slips: ${won} won · ${lost} lost`)),
+      h('button', { class: 'icon-btn', 'aria-label': 'Next month', onclick: () => shift(1) }, '›')),
+    h('div', { class: 'cal-g' }, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((w) => h('span', { class: 'cal-w' }, w)), cells),
+    h('div', { class: 'cal-key small' }, h('span', {}, '✓ won'), h('span', {}, '✗ lost'), h('span', {}, '● in play'), h('span', {}, '○ upcoming')));
+}
+
 function renderResults() {
   const d = S.results;
   if (!d) return mount(h('div', { class: 'skeleton' }));
@@ -519,6 +560,12 @@ function renderResults() {
     : h('div', { class: 'panel' }, h('b', {}, 'Our track record starts with the current picks.'), h('div', { class: 'small' }, 'Every published pick is settled automatically after full time and shown here — wins and losses.'));
   mount(h('div', { class: 'stack' },
     h('div', {}, h('div', { class: 'eyebrow' }, 'Fully transparent · every pick logged'), h('h1', {}, 'Results')),
+    d.days ? calendar(d.days) : null,
+    d.days && d.days[S.calDay || dayKey(new Date())] ? h('div', { class: 'stack', style: 'gap:10px' },
+      h('h2', { class: 'slip-day' }, dayTitle(S.calDay || dayKey(new Date()))),
+      d.days[S.calDay || dayKey(new Date())].safe ? slipCard(withLive(d.days[S.calDay || dayKey(new Date())].safe)) : null,
+      d.days[S.calDay || dayKey(new Date())].value ? slipCard(withLive(d.days[S.calDay || dayKey(new Date())].value)) : null)
+      : d.days ? h('p', { class: 'small', style: 'margin:0' }, 'No slip on this day. Choose a marked day in the calendar.') : null,
     h('div', { class: 'stats' },
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Free safe slips won'), h('b', {}, r.slips ? `${r.slipsWon} of ${r.slips}` : '—')),
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Premium slips won'), h('b', {}, r.premiumSlips ? `${r.premiumSlipsWon} of ${r.premiumSlips}` : '—')),

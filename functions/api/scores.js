@@ -2,6 +2,7 @@
 // One API-Football call refreshes all of today's games; the answer is cached in D1 and shared by
 // every visitor: every 15 minutes while games are on, hourly otherwise, within a daily call budget.
 import { json } from '../_lib.js';
+import { wakeRobot } from '../_wake.js';
 
 const LEAGUES = { 2: 'Champions League', 39: 'Premier League', 140: 'LaLiga', 135: 'Serie A', 78: 'Bundesliga', 61: 'Ligue 1' };
 const LIVE = ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE', 'INT'];
@@ -11,7 +12,8 @@ function isBusy(fixtures, now) {
   return fixtures.some((f) => LIVE.includes(f.status) || (f.status === 'NS' && new Date(f.kickoff) - now < 15 * 60e3 && now - new Date(f.kickoff) < 3 * 3600e3));
 }
 
-export async function onRequestGet({ env }) {
+export async function onRequestGet({ env, waitUntil }) {
+  waitUntil(wakeRobot(env).catch(() => {}));
   const now = Date.now();
   const day = new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date());
   const key = 'scores:' + day;

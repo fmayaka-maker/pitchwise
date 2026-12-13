@@ -30,6 +30,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const day = (d) => d.toISOString().slice(0, 10);
 const pct = (s) => Number(String(s || '0').replace('%', '')) || 0;
 const scoreRow = (f, league) => ({ id: f.fixture.id, league, kickoff: f.fixture.date, home: f.teams.home.name, away: f.teams.away.name, status: f.fixture.status.short, elapsed: f.fixture.status.elapsed, hg: f.goals.home, ag: f.goals.away });
+const DAY_TZ = process.env.DAY_TIMEZONE || 'Africa/Nairobi';
+const dayOf = (iso) => new Intl.DateTimeFormat('en-CA', { timeZone: DAY_TZ }).format(new Date(iso));
 const outcomeOf = (hg, ag) => (hg > ag ? 'home' : hg < ag ? 'away' : 'draw');
 
 let calls = 0;
@@ -133,7 +135,7 @@ const pickFields = (m) => ({ code: m.code, group: m.group, label: m.label, proba
 // ---------- the free slip ----------
 // 4 games, total odds as close as possible to the target (just above it), preferring games that
 // finish soonest and the most even legs (no single long shot).
-function buildSlip(picks) {
+function buildSlip(picks, LEGS = SLIP_LEGS) {
   const now = Date.now();
   for (const hours of [30, 54, 78, 200]) {
     const games = picks.filter((p) => new Date(p.kickoff) - now > 20 * 60e3 && new Date(p.kickoff) - now < hours * 3600e3).slice(0, 14);
@@ -147,10 +149,10 @@ function buildSlip(picks) {
         if (m) pool.push({ g, m });
       }
     }
-    if (new Set(pool.map((x) => x.g.fixtureId)).size < SLIP_LEGS) continue;
+    if (new Set(pool.map((x) => x.g.fixtureId)).size < LEGS) continue;
     let best = null;
     const pick = (start, chosen, prod, used) => {
-      if (chosen.length === SLIP_LEGS) {
+      if (chosen.length === LEGS) {
         const miss = prod >= SLIP_TARGET ? prod - SLIP_TARGET : (SLIP_TARGET - prod) * 1.5;
         const odds = chosen.map((c) => c.m.odds);
         const spread = Math.max(...odds) - Math.min(...odds);
@@ -178,7 +180,7 @@ function buildSlip(picks) {
 // chance that all 4 win (market-backed chances preferred). Every leg must be at least SAFE_MIN % likely.
 const SAFE_MARKETS = new Set(['1', '2', '1X', 'X2', 'DNB1', 'DNB2', 'O1.5', 'U3.5', 'H0.5', 'A0.5', '12', 'O2.5', 'GG']);
 const SAFE_LO = Number(process.env.SAFE_MIN_ODDS || 3), SAFE_HI = Number(process.env.SAFE_MAX_ODDS || 4);
-function buildSafeSlip(picks) {
+function buildSafeSlip(picks, LEGS = SLIP_LEGS) {
   const now = Date.now();
   for (const hours of [30, 54, 78, 200]) {
     const games = picks.filter((p) => new Date(p.kickoff) - now > 20 * 60e3 && new Date(p.kickoff) - now < hours * 3600e3).slice(0, 18);
@@ -188,11 +190,11 @@ function buildSafeSlip(picks) {
         .sort((a, b) => b.probability - a.probability).slice(0, 3)
         .forEach((m) => pool.push({ g, m }));
     }
-    if (new Set(pool.map((x) => x.g.fixtureId)).size < SLIP_LEGS) continue;
+    if (new Set(pool.map((x) => x.g.fixtureId)).size < LEGS) continue;
     let best = null;
     const walk = (start, chosen, prod, logp, used) => {
       if (prod > SAFE_HI * 1.02) return;
-      if (chosen.length === SLIP_LEGS) {
+      if (chosen.length === LEGS) {
         const inRange = prod >= SAFE_LO && prod <= SAFE_HI;
         const backed = chosen.filter((c) => c.m.source !== 'model').length;
         const leagues = new Set(chosen.map((c) => c.g.league)).size;
@@ -331,23 +333,37 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
   }
 
   // 3) New free slip once the last one is finished (or none yet)
-  // one open slip of each kind: free safe slip + premium bigger-odds slip
-  const used = new Set();
-  for (const [kind, build] of [['safe', buildSafeSlip], ['value', buildSlip]]) {
-    let cur = state.slips.find((s) => s.kind === kind && isOpen(s));
-    if (!cur && picks) {
-      const fresh = build(picks.filter((p) => !used.has(p.fixtureId)));
-      if (fresh) { fresh.source = data ? data.source : 'demo'; state.slips.unshift(fresh); cur = fresh; publish = true; }
+  // ONE free slip and ONE premium slip per day (Nairobi calendar day), built from that day's games.
+  // Today's and tomorrow's are made as soon as fixtures are known, so a new day never starts without one.
+  for (const x of state.slips) if (!x.date) x.date = dayOf(x.legs[0].kickoff);
+  const today = dayOf(new Date().toISOString());
+  const tomorrow = dayOf(new Date(Date.now() + 864e5).toISOString());
+  if (picks) {
+    for (const day of [today, tomorrow]) {
+      const used = new Set(state.slips.filter((x) => x.date === day).flatMap((x) => x.legs.map((l) => l.fixtureId)));
+      for (const [kind, build] of [['safe', buildSafeSlip], ['value', buildSlip]]) {
+        if (state.slips.find((x) => x.kind === kind && x.date === day)) continue;
+        const games = picks.filter((p) => dayOf(p.kickoff) === day && !used.has(p.fixtureId));
+        const fresh = build(games, SLIP_LEGS) || build(games, SLIP_LEGS - 1);
+        if (fresh) {
+          Object.assign(fresh, { date: day, source: data ? data.source : 'demo', id: kind + '-' + day });
+          state.slips.unshift(fresh); publish = true;
+          fresh.legs.forEach((l) => used.add(l.fixtureId));
+        }
+      }
     }
-    (cur?.legs || []).forEach((l) => used.add(l.fixtureId));
   }
-  // keep showing the last finished slip (with its ticks) until a new one is ready
-  const slip = state.slips.find((s) => s.kind === 'safe' && isOpen(s)) || state.slips.find((s) => s.kind === 'safe') || null;
-  const vslip = state.slips.find((s) => s.kind === 'value' && isOpen(s)) || state.slips.find((s) => s.kind === 'value') || null;
+  state.slips.sort((a, b) => b.date.localeCompare(a.date));
+  const ofDay = (kind, day) => state.slips.find((x) => x.kind === kind && x.date === day) || null;
   // the premium slip's tips stay hidden until kick-off of each game
   const lockLeg = (l) => (new Date(l.kickoff) <= Date.now() || ['won', 'lost', 'void'].includes(l.status) ? l : { fixtureId: l.fixtureId, league: l.league, kickoff: l.kickoff, home: l.home, away: l.away, status: l.status, locked: true });
-  const premiumSlip = vslip && { ...vslip, legs: vslip.legs.map(lockLeg) };
-  state.slips = state.slips.slice(0, 60);
+  const lockSlip = (x) => x && { ...x, legs: x.legs.map(lockLeg) };
+  const slip = ofDay('safe', today) || state.slips.find((x) => x.kind === 'safe' && isOpen(x)) || ofDay('safe', tomorrow);
+  const vslip = ofDay('value', today) || ofDay('value', tomorrow);
+  const premiumSlip = lockSlip(vslip);
+  const freeSlips = [ofDay('safe', today), ofDay('safe', tomorrow)].filter(Boolean);
+  const premiumSlips = [ofDay('value', today), ofDay('value', tomorrow)].filter(Boolean);
+  state.slips = state.slips.slice(0, 240); // about 4 months of daily slips
 
   if (await updateFx(state)) publish = true;
   if (!fs.existsSync(path.join(OUT, 'fx.json')) && state.fx) { write(path.join(OUT, 'fx.json'), state.fx); publish = true; }
@@ -361,16 +377,16 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
   // 4) Publish
   if (publish) {
     const source = data ? data.source : prevPicks?.source || 'demo';
-    const freeIds = new Set([...(slip?.legs || []), ...(vslip?.legs || [])].map((l) => l.fixtureId));
+    const freeIds = new Set([...freeSlips, ...premiumSlips].flatMap((x) => x.legs.map((l) => l.fixtureId)));
     const listed = data ? picks : (prevPicks?.picks || []);
     const visible = listed.filter((p) => new Date(p.kickoff).getTime() > Date.now() - 2 * 3600e3 && !freeIds.has(p.fixtureId));
-    const common = { updatedAt: new Date().toISOString(), source, error: null, pickOfTheDay: null, slip };
+    const common = { updatedAt: new Date().toISOString(), source, error: null, pickOfTheDay: null, slip, freeSlips };
     write(path.join(OUT, 'picks.json'), {
-      ...common, premiumSlip,
+      ...common, premiumSlip, premiumSlips: premiumSlips.map(lockSlip),
       picks: visible.map((p) => ({ fixtureId: p.fixtureId, league: p.league, kickoff: p.kickoff, home: p.home, away: p.away, locked: true })),
     });
     // Premium edition: served only to paying members (Cloudflare middleware); never uploaded to GitHub Pages
-    write(path.join(OUT, 'premium.json'), { ...common, premiumSlip: vslip, picks: visible });
+    write(path.join(OUT, 'premium.json'), { ...common, premiumSlip: vslip, premiumSlips, picks: visible });
     const settled = state.history.filter((h) => h.result === 'won' || h.result === 'lost').sort((a, b) => b.kickoff.localeCompare(a.kickoff));
     const won = settled.filter((h) => h.result === 'won');
     const done = state.slips.filter((s) => ['won', 'lost'].includes(s.status));
@@ -378,10 +394,12 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
       record: {
         picks: settled.length, won: won.length, hitRate: settled.length ? Math.round((won.length / settled.length) * 100) : null,
         profitUnits: +(won.reduce((s, h) => s + (h.odds - 1), 0) - (settled.length - won.length)).toFixed(2),
+        today,
         slips: done.filter((s) => s.kind === 'safe').length, slipsWon: done.filter((s) => s.kind === 'safe' && s.status === 'won').length,
         premiumSlips: done.filter((s) => s.kind === 'value').length, premiumSlipsWon: done.filter((s) => s.kind === 'value' && s.status === 'won').length,
       },
-      slips: state.slips.filter((s) => s !== slip && !(s === vslip && isOpen(s))).slice(0, 30),
+      slips: state.slips.filter((s) => s !== slip && !(s === vslip && isOpen(s))).slice(0, 30).map((x) => (x.kind === 'value' ? lockSlip(x) : x)),
+      days: Object.fromEntries([...new Set(state.slips.map((x) => x.date))].map((d) => [d, { safe: ofDay('safe', d), value: lockSlip(ofDay('value', d)) }])),
       settled: settled.slice(0, 50),
       recent: data ? data.recent.slice(0, 40) : read(path.join(OUT, 'results.json'), { recent: [] }).recent,
     });
