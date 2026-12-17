@@ -6,6 +6,8 @@
 const fs = require('fs');
 const path = require('path');
 const { priceMarkets, settle, collectBookOdds } = require('./markets');
+const MODEL = require('./model');
+let MODELS = {};
 
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'site', 'data');
@@ -116,20 +118,39 @@ function demoData() {
 }
 
 function toPick(f) {
-  const { xg, markets, probs, marketBacked } = priceMarkets(f, f.bookOdds || {});
+  const ours = MODEL.predict(MODELS, f.league, f.home, f.away);
+  const { xg, markets, probs, marketBacked, oursBacked } = priceMarkets(f, f.bookOdds || {}, ours);
   // Main tip: the best bookmaker value if we have odds, otherwise the likeliest market that still pays 1.30+
-  const playable = markets.filter((m) => m.odds >= 1.3 && m.probability >= MIN);
+  const playable = markets.filter((m) => m.odds >= 1.3 && m.probability >= MIN && (m.agree || !oursBacked));
   if (!playable.length) return null;
   const withValue = playable.filter((m) => m.value != null && m.value > 0.03);
   const main = (withValue.length ? withValue.sort((a, b) => b.value - a.value) : playable.sort((a, b) => b.probability - a.probability))[0];
   return {
-    fixtureId: f.id, league: f.league, kickoff: f.kickoff, home: f.home, away: f.away, probs, xg, marketBacked,
+    fixtureId: f.id, league: f.league, kickoff: f.kickoff, home: f.home, away: f.away, probs, xg, marketBacked, oursBacked, ours,
     code: main.code, market: main.group, tip: main.label, probability: main.probability,
-    fairOdds: main.fairOdds, bookOdds: main.bookOdds, bestBook: main.bestBook, books: main.books, alts: alternativesFor(markets, main), odds: main.odds, value: main.value, markets,
+    fairOdds: main.fairOdds, bookOdds: main.bookOdds, bestBook: main.bestBook, books: main.books, alts: alternativesFor(markets, main), why: whyText({ home: f.home, away: f.away, ours }, main), odds: main.odds, value: main.value, markets,
   };
 }
 
 // Alternative bets for a chosen market: a safer option, a bigger-odds option and a goals option
+// Plain-language reasons behind a pick, from the model's numbers and the teams' records
+function whyText(g, m) {
+  const o = g.ours, out = [];
+  if (o) {
+    out.push(`Our ratings: ${g.home} ${o.lh.toFixed(1)} – ${o.la.toFixed(1)} ${g.away} expected goals`);
+    const H = o.home, A = o.away;
+    if (H.form || A.form) out.push(`Form (last 5): ${g.home} ${H.form || '–'} · ${g.away} ${A.form || '–'}`);
+    const team = /^(1|1X|DNB1|H0\.5|H1\.5|1&O1\.5|1X&U3\.5)$/.test(m.code) ? 'home' : /^(2|X2|DNB2|A0\.5|A1\.5|2&O1\.5|X2&U3\.5)$/.test(m.code) ? 'away' : null;
+    if (team === 'home' && H.homeGames) out.push(`${g.home} at home: ${H.homeGF} scored, ${H.homeGA} conceded per game; scored in ${H.homeScored} of ${H.homeGames}`);
+    if (team === 'away' && A.awayGames) out.push(`${g.away} away: ${A.awayGF} scored, ${A.awayGA} conceded per game; scored in ${A.awayScored} of ${A.awayGames}`);
+    if (!team && H.homeGames && A.awayGames) out.push(`Goals per game: ${g.home} at home ${(H.homeGF + H.homeGA).toFixed(1)} · ${g.away} away ${(A.awayGF + A.awayGA).toFixed(1)}`);
+    if (o.cross) out.push('Teams from different leagues: league strength adjusted, so our ratings count for less');
+  }
+  const views = [m.pOurs != null ? `our model ${Math.round(m.pOurs)}%` : null, m.pMarket != null ? `bookmakers ${Math.round(m.pMarket)}%` : null, `data provider ${Math.round(m.pApi)}%`].filter(Boolean);
+  out.push(views.length === 1 ? `Based on the data provider's view only (${views[0].replace('data provider ', '')}) — our ratings don't cover this competition yet` : `${m.agree ? 'All views agree' : 'Views differ'}: ${views.join(' · ')}`);
+  return out;
+}
+
 function alternativesFor(markets, main) {
   const others = markets.filter((m) => m.code !== main.code);
   const out = [];
@@ -197,7 +218,7 @@ function buildSafeSlip(picks, LEGS = SLIP_LEGS) {
     const games = picks.filter((p) => new Date(p.kickoff) - now > 20 * 60e3 && new Date(p.kickoff) - now < hours * 3600e3).slice(0, 18);
     const pool = [];
     for (const g of games) {
-      g.markets.filter((m) => SAFE_MARKETS.has(m.code) && m.probability >= SAFE_MIN && m.odds >= 1.15 && m.odds <= 1.9)
+      g.markets.filter((m) => SAFE_MARKETS.has(m.code) && m.probability >= SAFE_MIN && m.odds >= 1.15 && m.odds <= 1.9 && (m.agree || !g.oursBacked))
         .sort((a, b) => b.probability - a.probability).slice(0, 3)
         .forEach((m) => pool.push({ g, m }));
     }
@@ -207,7 +228,7 @@ function buildSafeSlip(picks, LEGS = SLIP_LEGS) {
       if (prod > SAFE_HI * 1.02) return;
       if (chosen.length === LEGS) {
         const inRange = prod >= SAFE_LO && prod <= SAFE_HI;
-        const backed = chosen.filter((c) => c.m.source !== 'model').length;
+        const backed = chosen.filter((c) => c.m.pMarket != null).length + chosen.filter((c) => c.m.pOurs != null).length * 0.7;
         const leagues = new Set(chosen.map((c) => c.g.league)).size;
         const score = (inRange ? 0 : 10 + Math.abs(prod - SAFE_LO)) - logp - backed * 0.02 - leagues * 0.01;
         if (!best || score < best.score) best = { score, chosen: chosen.slice(), prod };
@@ -234,17 +255,20 @@ function buildCombo(picks, { legs, lo, hi, minP, minOdds = 1.1, maxOdds = 1.9 })
   const games = picks.filter((p) => new Date(p.kickoff) - now > 20 * 60e3).slice(0, 30);
   const pool = [];
   for (const g of games) {
-    g.markets.filter((m) => SAFE_MARKETS.has(m.code) && m.probability >= minP && m.odds >= minOdds && m.odds <= maxOdds)
-      .sort((a, b) => (b.source !== 'model') - (a.source !== 'model') || b.probability - a.probability).slice(0, 3)
+    g.markets.filter((m) => SAFE_MARKETS.has(m.code) && m.probability >= minP && m.odds >= minOdds && m.odds <= maxOdds && (m.agree || !g.oursBacked))
+      .sort((a, b) => (b.pMarket != null) - (a.pMarket != null) || (b.pOurs != null) - (a.pOurs != null) || b.probability - a.probability).slice(0, 3)
       .forEach((m) => pool.push({ g, m }));
   }
   if (new Set(pool.map((x) => x.g.fixtureId)).size < legs) return null;
+  // free picks: when enough games are confirmed by two or more independent views, use only those
+  const agreed = pool.filter((x) => x.m.agree);
+  if (new Set(agreed.map((x) => x.g.fixtureId)).size >= legs) pool.splice(0, pool.length, ...agreed);
   let best = null;
   const walk = (start, chosen, prod, logp, used) => {
     if (prod > hi * 1.02) return;
     if (chosen.length === legs) {
       const inRange = prod >= lo && prod <= hi;
-      const backed = chosen.filter((c) => c.m.source !== 'model').length;
+      const backed = chosen.filter((c) => c.m.pMarket != null).length + chosen.filter((c) => c.m.pOurs != null).length * 0.7;
       const tier = chosen.reduce((t, c) => t + Math.min(leagueRank(c.g.league), 20), 0);
       const score = (inRange ? 0 : 10 + Math.abs(prod - lo)) - logp - backed * 0.03 + tier * 0.002;
       if (!best || score < best.score) best = { score, chosen: chosen.slice(), prod };
@@ -267,8 +291,8 @@ const buildDouble = (picks) => { const c = buildCombo(picks, { legs: 2, lo: 1.45
 function makeSlip(chosen, kind) {
   const legs = chosen.sort((a, b) => a.g.kickoff.localeCompare(b.g.kickoff)).map(({ g, m }) => ({
     fixtureId: g.fixtureId, league: g.league, kickoff: g.kickoff, home: g.home, away: g.away, probs: g.probs, xg: g.xg,
-    code: m.code, market: m.group, tip: m.label, probability: m.probability, source: m.source, odds: m.odds, fairOdds: m.fairOdds, bookOdds: m.bookOdds, bestBook: m.bestBook, books: m.books,
-    markets: g.markets, alts: alternativesFor(g.markets, m), status: 'pending', score: null, minute: null,
+    code: m.code, market: m.group, tip: m.label, probability: m.probability, source: m.source, pOurs: m.pOurs, pMarket: m.pMarket, pApi: m.pApi, agree: m.agree, odds: m.odds, fairOdds: m.fairOdds, bookOdds: m.bookOdds, bestBook: m.bestBook, books: m.books,
+    markets: g.markets, alts: alternativesFor(g.markets, m), why: whyText(g, m), status: 'pending', score: null, minute: null,
   }));
   return {
     id: kind + '-' + legs[0].kickoff.slice(0, 10) + '-' + legs.map((l) => l.fixtureId).join('').slice(-6), kind,
@@ -353,6 +377,18 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
   // 2) Full refresh when due
   const full = FORCE || justFinished || !prevPicks || Date.now() - (state.lastFull || 0) > FULL_EVERY_H * 3600e3;
   let picks = null, data = null;
+  if (full && (!state.model || Date.now() - state.model.at > 12 * 3600e3)) {
+    try {
+      const fetchText = async (u) => { const r = await fetch(u, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error(r.status); return r.text(); };
+      const built = await MODEL.buildModels(fetchText);
+      if (Object.keys(built.models).length) {
+        for (const m of Object.values(built.models)) delete m.matches;
+        state.model = { at: Date.now(), models: built.models, leagues: built.leagues };
+      }
+      console.log('model leagues:', built.leagues.join(' '));
+    } catch (e) { console.warn('model build failed:', e.message); }
+  }
+  MODELS = state.model?.models || {};
   if (full) {
     try { data = KEY ? await liveData(state) : demoData(); }
     catch (e) { console.error('Full refresh failed, keeping current data:', e.message); }

@@ -298,6 +298,11 @@ const LEG_ICON = {
 const LEG_LABEL = { won: 'Won', lost: 'Lost', void: 'Void (stake returned)', pending: 'Not started', live: 'Live' };
 function legStatus(l) { return l.status === 'pending' && new Date(l.kickoff) <= new Date() ? 'live' : l.status; }
 
+function whyBox(lines) {
+  const d = h('details', { class: 'why', onclick: (e) => e.stopPropagation() }, h('summary', {}, 'Why this pick'),
+    h('ul', {}, lines.map((t) => h('li', {}, t))));
+  return d;
+}
 function slipLeg(l) {
   const st = legStatus(l);
   const ic = h('span', { class: 'leg-ic ' + st, 'aria-label': LEG_LABEL[st] }); ic.innerHTML = LEG_ICON[st];
@@ -310,8 +315,10 @@ function slipLeg(l) {
       h('span', { class: 'leg-main' }, h('span', { class: 'teamline' }, `${l.home} v ${l.away}`), h('span', { class: 'small' }, `${l.league} · tip unlocks with Premium`)),
       h('span', { class: 'leg-side' }, right));
   }
-  return h('button', { class: 'leg ' + st, onclick: () => openMatch(l) }, ic,
+  return h('div', { class: 'leg ' + st }, ic,
     h('span', { class: 'leg-main' }, h('span', { class: 'teamline' }, `${l.home} v ${l.away}`), h('span', { class: 'small' }, `${l.league} · ${l.market || 'Match result'}`), h('b', { style: 'font-size:14px' }, l.tip),
+      l.why && l.why.length ? whyBox(l.why) : null,
+      h('button', { class: 'linkbtn more', onclick: () => openMatch(l) }, 'Match details & all markets ›'),
       l.alts && l.alts.length && st === 'pending' ? h('span', { class: 'alts' }, h('span', { class: 'alts-t' }, 'Alternatives:'), l.alts.map((a) => h('button', { class: 'alt', onclick: (e) => { e.stopPropagation(); addBet(l, a); } }, `+ ${a.label} @ ${odds(a.odds)} (${pct(a.probability)})`))) : null,
       l.probability ? h('span', { class: 'leg-chance' }, h('span', { class: 'bar' }, h('i', { style: `width:${l.probability}%` })), h('span', {}, pct(l.probability) + ' chance')) : null),
     h('span', { class: 'leg-side' }, h('span', { class: 'odds' }, odds(l.odds)), l.bestBook ? h('span', { class: 'book' }, l.bestBook) : null, right));
@@ -498,6 +505,7 @@ function openMatch(p) {
           h('div', { class: 'big-odds', style: 'font-size:26px' }, odds(p.odds))),
         p.value != null ? h('div', { class: 'small', style: 'margin-top:6px' }, p.value > 0 ? `Value edge +${Math.round(p.value * 100)}% vs bookmaker` : 'Bookmaker price is below our fair odds — consider the safer option') : null),
       p.xg ? h('p', { class: 'small', style: 'margin:0' }, `Expected goals: ${p.home} ${p.xg.home.toFixed(1)} – ${p.xg.away.toFixed(1)} ${p.away}`) : null,
+      p.why && p.why.length ? h('section', { class: 'panel' }, h('h2', {}, 'Our analysis'), h('ul', { class: 'why-list' }, p.why.map((t) => h('li', {}, t)))) : null,
       p.alts && p.alts.length ? h('section', { class: 'panel' }, h('h2', {}, 'Alternative bets'),
         p.alts.map((a) => h('div', { class: 'mk-row', style: 'grid-template-columns:96px minmax(0,1fr) 42px 44px' },
           h('span', { class: 'small', style: 'font-weight:700;color:var(--accent)' }, a.kind), h('button', { class: 'mk-label linkbtn', style: 'text-align:left', onclick: () => addBet(p, a) }, '+ ' + a.label), h('span', { class: 'mk-pct' }, pct(a.probability)), h('span', { class: 'mk-odds' }, odds(a.odds))))) : null,

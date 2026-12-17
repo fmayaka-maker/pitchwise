@@ -131,29 +131,56 @@ function marketProbs(bookOdds) {
 }
 
 // All markets for one fixture, priced; probs = 1X2 percentages
-function priceMarkets(f, bookOdds = {}) {
-  // bookOdds: { code: { bookmaker: odds } }
-  // Blend: 70% market consensus (when bookmakers price the market), 30% our score model
+// Three independent views of every market, then a weighted consensus:
+//   market  = sharp bookmaker prices with the margin removed (Pinnacle first)
+//   ours    = Pitchwise's own Dixon–Coles ratings model (scripts/model.js)
+//   api     = the data provider's prediction (1X2) turned into a score grid
+// Weights: with market prices 50% market / 35% ours / 15% provider; without: 65% ours / 35% provider.
+// Cross-league games (cups, Europe) lean less on our ratings. `agree` = all views within 7 points.
+function priceMarkets(f, bookOdds = {}, ours = null) {
   const mk = marketProbs(bookOdds || {});
-  const base = mk['1'] != null ? { home: (0.7 * mk['1'] + 0.3 * f.probs.home / 100) * 100, draw: (0.7 * mk.X + 0.3 * f.probs.draw / 100) * 100, away: (0.7 * mk['2'] + 0.3 * f.probs.away / 100) * 100 } : f.probs;
-  f = { ...f, probs: base };
-  const xg = fitGoals(f.probs);
-  const g = scoreGrid(xg.home, xg.away);
+  const apiXg = fitGoals(f.probs);
+  const gApi = scoreGrid(apiXg.home, apiXg.away);
+  const gOurs = ours ? require('./model').dcGrid(ours.lh, ours.la) : null;
+  const wOurs = ours ? (ours.cross ? 0.2 : 0.35) : 0;
+  const defs = marketDefs(f.home, f.away);
+  const apiP = (d) => {
+    // keep the provider's own 1X2 for the result family
+    const P = f.probs;
+    switch (d.code) {
+      case '1': return P.home; case 'X': return P.draw; case '2': return P.away;
+      case '1X': return P.home + P.draw; case 'X2': return P.away + P.draw; case '12': return P.home + P.away;
+      case 'DNB1': return (P.home / (P.home + P.away)) * 100; case 'DNB2': return (P.away / (P.home + P.away)) * 100;
+      default: return d.p(gApi) * 100;
+    }
+  };
   const out = [];
-  for (const d of marketDefs(f.home, f.away)) {
-    let p = d.p(g) * 100;
-    if (d.code === '1') p = f.probs.home; else if (d.code === 'X') p = f.probs.draw; else if (d.code === '2') p = f.probs.away; // keep the source's own 1X2
-    else if (d.code === '1X') p = f.probs.home + f.probs.draw; else if (d.code === 'X2') p = f.probs.away + f.probs.draw; else if (d.code === '12') p = f.probs.home + f.probs.away;
-    else if (d.code === 'DNB1') p = (f.probs.home / (f.probs.home + f.probs.away)) * 100; else if (d.code === 'DNB2') p = (f.probs.away / (f.probs.home + f.probs.away)) * 100;
-    if (mk[d.code] != null && !['1', 'X', '2', '1X', 'X2', '12'].includes(d.code)) p = 0.7 * mk[d.code] * 100 + 0.3 * p; // 1X2 family already blended above
+  for (const d of defs) {
+    const pA = apiP(d);
+    const pO = gOurs ? d.p(gOurs) * 100 : null;
+    const pM = mk[d.code] != null ? mk[d.code] * 100 : null;
+    let p;
+    if (pM != null) {
+      const wo = pO != null ? wOurs : 0;
+      p = (0.5 * pM + wo * (pO ?? 0) + 0.15 * pA) / (0.5 + wo + 0.15);
+    } else if (pO != null) {
+      const wo = ours.cross ? 0.45 : 0.65;
+      p = wo * pO + (1 - wo) * pA;
+    } else p = pA;
     p = Math.min(99, Math.max(1, p));
+    const views = [pA, pO, pM].filter((x) => x != null);
+    const agree = views.length >= 2 && Math.min(...views) >= p - 7;
     const fair = +(100 / p).toFixed(2);
     const books = bookOdds[d.code] && typeof bookOdds[d.code] === 'object' ? bookOdds[d.code] : null;
     let bestBook = null, book = null;
     if (books) for (const [name, o] of Object.entries(books)) if (!book || o > book) { book = o; bestBook = name; }
-    out.push({ code: d.code, group: d.group, label: d.label, probability: +p.toFixed(1), source: mk[d.code] != null ? (mk._pinnacle ? 'market+model (Pinnacle)' : 'market+model') : 'model', fairOdds: fair, bookOdds: book, bestBook, books, odds: book || fair, value: book ? +((p / 100) * book - 1).toFixed(3) : null });
+    const source = [pM != null ? (mk._pinnacle ? 'Pinnacle market' : 'bookmaker market') : null, pO != null ? 'our ratings' : null, 'provider'].filter(Boolean).join(' + ');
+    out.push({ code: d.code, group: d.group, label: d.label, probability: +p.toFixed(1), pOurs: pO != null ? +pO.toFixed(1) : null, pApi: +pA.toFixed(1), pMarket: pM != null ? +pM.toFixed(1) : null, agree, source, fairOdds: fair, bookOdds: book, bestBook, books, odds: book || fair, value: book ? +((p / 100) * book - 1).toFixed(3) : null });
   }
-  return { xg, markets: out, probs: base, marketBacked: mk['1'] != null };
+  const get = (c) => out.find((m) => m.code === c).probability;
+  const probs = { home: get('1'), draw: get('X'), away: get('2') };
+  const xg = ours ? { home: +ours.lh.toFixed(2), away: +ours.la.toFixed(2) } : apiXg;
+  return { xg, markets: out, probs, marketBacked: mk['1'] != null, oursBacked: !!ours };
 }
 
 function settle(code, home, away, hg, ag) {
