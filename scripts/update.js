@@ -169,6 +169,7 @@ const pickFields = (m) => ({ code: m.code, group: m.group, label: m.label, proba
 // finish soonest and the most even legs (no single long shot).
 function buildSlip(picks, LEGS = SLIP_LEGS) {
   const now = Date.now();
+  for (let need = winTarget(LEGS); need >= 0; need--)
   for (const hours of [30, 54, 78, 200]) {
     const games = picks.filter((p) => new Date(p.kickoff) - now > 20 * 60e3 && new Date(p.kickoff) - now < hours * 3600e3).slice(0, 14);
     // options per game, from any market, priced between 1.20 and 2.30
@@ -179,6 +180,8 @@ function buildSlip(picks, LEGS = SLIP_LEGS) {
         const m = g.markets.filter((x) => x.odds >= lo && x.odds < hi && x.probability >= 43)
           .sort((a, b) => (b.value ?? 0) - (a.value ?? 0) || b.probability - a.probability)[0];
         if (m) pool.push({ g, m });
+        const w = g.markets.filter((x) => WIN.has(x.code) && x.odds >= lo && x.odds < hi && x.probability >= 45 && (x.agree || !g.oursBacked)).sort((a, b) => b.probability - a.probability)[0];
+        if (w && w !== m) pool.push({ g, m: w });
       }
     }
     if (new Set(pool.map((x) => x.g.fixtureId)).size < LEGS) continue;
@@ -190,7 +193,9 @@ function buildSlip(picks, LEGS = SLIP_LEGS) {
         const spread = Math.max(...odds) - Math.min(...odds);
         const groups = new Set(chosen.map((c) => c.m.group)).size; // mix of markets
         const value = chosen.reduce((s, c) => s + (c.m.value || 0), 0);
-        const score = miss + spread * 0.12 - groups * 0.05 - value * 0.5;
+        const wins = chosen.filter(isWin).length;
+        if (wins < need) return;
+        const score = miss + spread * 0.12 - groups * 0.03 - value * 0.5 - wins * 0.08;
         if (!best || score < best.score) best = { score, chosen: chosen.slice(), prod };
         return;
       }
@@ -210,10 +215,16 @@ function buildSlip(picks, LEGS = SLIP_LEGS) {
 // FREE "safe" slip: 4 different games, steadiest markets only, total odds between SAFE_MIN_ODDS and
 // SAFE_MAX_ODDS (default 3–4). Among all combinations in that range we take the one with the highest
 // chance that all 4 win (market-backed chances preferred). Every leg must be at least SAFE_MIN % likely.
+// Most punters want straight wins: slips are built mostly from "Team to win" legs, mixed with a few steadier markets.
+const WIN = new Set(['1', '2']);
+const WIN_SHARE = Number(process.env.WIN_SHARE || 0.7);
+const winTarget = (legs) => (legs <= 2 ? 1 : Math.ceil(legs * WIN_SHARE));
+const isWin = (x) => WIN.has(x.m.code);
 const SAFE_MARKETS = new Set(['1', '2', '1X', 'X2', 'DNB1', 'DNB2', 'O1.5', 'U3.5', 'H0.5', 'A0.5', '12', 'O2.5', 'GG']);
 const SAFE_LO = Number(process.env.SAFE_MIN_ODDS || 3), SAFE_HI = Number(process.env.SAFE_MAX_ODDS || 4);
 function buildSafeSlip(picks, LEGS = SLIP_LEGS) {
   const now = Date.now();
+  for (let need = winTarget(LEGS); need >= 0; need--)
   for (const hours of [30, 54, 78, 200]) {
     const games = picks.filter((p) => new Date(p.kickoff) - now > 20 * 60e3 && new Date(p.kickoff) - now < hours * 3600e3).slice(0, 18);
     const pool = [];
@@ -221,6 +232,8 @@ function buildSafeSlip(picks, LEGS = SLIP_LEGS) {
       g.markets.filter((m) => SAFE_MARKETS.has(m.code) && m.probability >= SAFE_MIN && m.odds >= 1.15 && m.odds <= 1.9 && (m.agree || !g.oursBacked))
         .sort((a, b) => b.probability - a.probability).slice(0, 3)
         .forEach((m) => pool.push({ g, m }));
+      const w = g.markets.filter((m) => WIN.has(m.code) && m.probability >= Math.max(SAFE_MIN, 64) && m.odds >= 1.15 && m.odds <= 1.9 && (m.agree || !g.oursBacked)).sort((a, b) => b.probability - a.probability)[0];
+      if (w && !pool.some((x) => x.g === g && x.m.code === w.code)) pool.push({ g, m: w });
     }
     if (new Set(pool.map((x) => x.g.fixtureId)).size < LEGS) continue;
     let best = null;
@@ -230,7 +243,9 @@ function buildSafeSlip(picks, LEGS = SLIP_LEGS) {
         const inRange = prod >= SAFE_LO && prod <= SAFE_HI;
         const backed = chosen.filter((c) => c.m.pMarket != null).length + chosen.filter((c) => c.m.pOurs != null).length * 0.7;
         const leagues = new Set(chosen.map((c) => c.g.league)).size;
-        const score = (inRange ? 0 : 10 + Math.abs(prod - SAFE_LO)) - logp - backed * 0.02 - leagues * 0.01;
+        const wins = chosen.filter(isWin).length;
+        if (wins < need) return;
+        const score = (inRange ? 0 : 10 + Math.abs(prod - SAFE_LO)) - logp - backed * 0.02 - leagues * 0.01 - wins * 0.05;
         if (!best || score < best.score) best = { score, chosen: chosen.slice(), prod };
         return;
       }
@@ -250,7 +265,12 @@ function buildSafeSlip(picks, LEGS = SLIP_LEGS) {
 // High-chance combo: N different games, steady markets only, every leg at least minP % likely,
 // total odds between lo and hi; picks the combination with the highest chance that ALL legs win.
 // Legs priced from real bookmaker markets (margin removed) are preferred over model-only legs.
-function buildCombo(picks, { legs, lo, hi, minP, minOdds = 1.1, maxOdds = 1.9 }) {
+function buildCombo(picks, opts) {
+  for (let need = winTarget(opts.legs); need >= 0; need--) { const c = buildComboWins(picks, opts, need); if (c) return c; }
+  return null;
+}
+function buildComboWins(picks, { legs, lo, hi, minP, minOdds = 1.1, maxOdds = 1.9, winMinP }, need) {
+  const wMin = winMinP ?? Math.max(minP - 5, 65);
   const now = Date.now();
   const games = picks.filter((p) => new Date(p.kickoff) - now > 20 * 60e3).slice(0, 30);
   const pool = [];
@@ -258,6 +278,9 @@ function buildCombo(picks, { legs, lo, hi, minP, minOdds = 1.1, maxOdds = 1.9 })
     g.markets.filter((m) => SAFE_MARKETS.has(m.code) && m.probability >= minP && m.odds >= minOdds && m.odds <= maxOdds && (m.agree || !g.oursBacked))
       .sort((a, b) => (b.pMarket != null) - (a.pMarket != null) || (b.pOurs != null) - (a.pOurs != null) || b.probability - a.probability).slice(0, 3)
       .forEach((m) => pool.push({ g, m }));
+    // the favourite to win, even when a safer market rates higher
+    const w = g.markets.filter((m) => WIN.has(m.code) && m.probability >= wMin && m.odds >= minOdds && m.odds <= maxOdds && (m.agree || !g.oursBacked)).sort((a, b) => b.probability - a.probability)[0];
+    if (w && !pool.some((x) => x.g === g && x.m.code === w.code)) pool.push({ g, m: w });
   }
   if (new Set(pool.map((x) => x.g.fixtureId)).size < legs) return null;
   // free picks: when enough games are confirmed by two or more independent views, use only those
@@ -270,7 +293,9 @@ function buildCombo(picks, { legs, lo, hi, minP, minOdds = 1.1, maxOdds = 1.9 })
       const inRange = prod >= lo && prod <= hi;
       const backed = chosen.filter((c) => c.m.pMarket != null).length + chosen.filter((c) => c.m.pOurs != null).length * 0.7;
       const tier = chosen.reduce((t, c) => t + Math.min(leagueRank(c.g.league), 20), 0);
-      const score = (inRange ? 0 : 10 + Math.abs(prod - lo)) - logp - backed * 0.03 + tier * 0.002;
+      const wins = chosen.filter(isWin).length;
+      if (wins < need) return;
+      const score = (inRange ? 0 : 10 + Math.abs(prod - lo)) - logp - backed * 0.03 + tier * 0.002 - wins * 0.05;
       if (!best || score < best.score) best = { score, chosen: chosen.slice(), prod };
       return;
     }
@@ -285,8 +310,8 @@ function buildCombo(picks, { legs, lo, hi, minP, minOdds = 1.1, maxOdds = 1.9 })
   return best && best.prod >= lo * 0.9 ? best.chosen : null;
 }
 const BANKER_MIN = Number(process.env.BANKER_MIN_CHANCE || 84);
-const buildBanker = (picks) => { const c = buildCombo(picks, { legs: 1, lo: 1.1, hi: 1.35, minP: BANKER_MIN, minOdds: 1.08, maxOdds: 1.4 }); return c && makeSlip(c, 'banker'); };
-const buildDouble = (picks) => { const c = buildCombo(picks, { legs: 2, lo: 1.45, hi: 1.9, minP: 74, minOdds: 1.12, maxOdds: 1.5 }); return c && makeSlip(c, 'double'); };
+const buildBanker = (picks) => { const c = buildCombo(picks, { legs: 1, lo: 1.1, hi: 1.45, minP: BANKER_MIN, winMinP: BANKER_MIN - 5, minOdds: 1.08, maxOdds: 1.5 }); return c && makeSlip(c, 'banker'); };
+const buildDouble = (picks) => { const c = buildCombo(picks, { legs: 2, lo: 1.45, hi: 1.95, minP: 74, winMinP: 70, minOdds: 1.12, maxOdds: 1.55 }); return c && makeSlip(c, 'double'); };
 
 function makeSlip(chosen, kind) {
   const legs = chosen.sort((a, b) => a.g.kickoff.localeCompare(b.g.kickoff)).map(({ g, m }) => ({
