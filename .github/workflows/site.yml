@@ -51,6 +51,8 @@ jobs:
           FORCE_FULL: ${{ github.event_name != 'schedule' && inputs.auto != 'true' }}
           API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
           ODDS_ENABLED: ${{ vars.ODDS_ENABLED }}
+          API_DAILY_BUDGET: ${{ vars.API_DAILY_BUDGET || '60' }}
+          REQUEST_DELAY_MS: ${{ vars.REQUEST_DELAY_MS || '6500' }}
         run: node scripts/update.js
 
       - name: Save private data
