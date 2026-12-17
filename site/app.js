@@ -350,8 +350,10 @@ function slipCard(s, compact) {
     : null;
   const premium = s.free === false || s.kind === 'value' || (s.kind === 'safe' && (s.date || '') >= '2026-12-17');
   const hidden = s.legs.some((l) => l.locked);
-  const KIND = { banker: 'FREE · BANKER OF THE DAY', double: 'FREE · SAFE DOUBLE', safe: premium ? 'PREMIUM · ODDS 3–4' : 'FREE SLIP', value: 'PREMIUM · BIG ODDS' };
   const n = s.legs.length;
+  const KIND = n >= 3
+    ? { banker: `FREE · SAFEST ${n} GAMES`, double: `FREE · ${n} GAMES`, safe: premium ? `PREMIUM · ${n} GAMES · ODDS 3–4` : `FREE · ${n} GAMES`, value: `PREMIUM · ${n} GAMES · BIG ODDS` }
+    : { banker: 'FREE · BANKER OF THE DAY', double: 'FREE · SAFE DOUBLE', safe: premium ? 'PREMIUM · ODDS 3–4' : 'FREE SLIP', value: 'PREMIUM · BIG ODDS' };
   return h('section', { class: 'slip' + (compact ? ' compact' : '') + (premium ? ' premium' : '') + (s.kind === 'banker' ? ' banker' : ''), 'aria-label': KIND[s.kind] || 'Slip' },
     h('div', { class: 'row' },
       h('div', {}, h('span', { class: 'badge' + (premium ? ' gold' : '') }, `${KIND[s.kind] || 'SLIP'} · ${n} GAME${n > 1 ? 'S' : ''}`),
@@ -365,7 +367,8 @@ function slipCard(s, compact) {
     hidden && !compact ? h('a', { class: 'btn', href: '#premium', style: 'display:flex;align-items:center;justify-content:center' }, s.kind === 'value' ? 'Unlock the big-odds slip' : 'Unlock the odds 3–4 slip') : null,
     compact || hidden ? null : h('p', { class: 'small', style: 'margin:0' }, premium
       ? `Bigger odds, bigger risk: about a ${Math.round(s.chance)}% chance all ${n} win.`
-      : s.kind === 'banker' ? `Our most likely result of the day across ${'23'} competitions — about ${Math.round(s.chance)}% likely, using bookmaker-market probabilities with the margin removed where available. Very likely is not certain: about ${Math.max(1, Math.round((100 - s.chance) / 10))} in 10 such picks still lose. ${s.legs.some((l) => l.bestBook) ? 'Best odds across major bookmakers.' : ''}`
+      : s.kind === 'banker' && n === 1 ? `Our most likely result of the day across ${'23'} competitions — about ${Math.round(s.chance)}% likely, using bookmaker-market probabilities with the margin removed where available. Very likely is not certain: about ${Math.max(1, Math.round((100 - s.chance) / 10))} in 10 such picks still lose. ${s.legs.some((l) => l.bestBook) ? 'Best odds across major bookmakers.' : ''}`
+      : ['banker', 'double'].includes(s.kind) && n >= 3 ? `${n} of the day's strongest picks, mostly straight wins (each at least ${s.legs.reduce((m, l) => Math.min(m, Math.round(l.probability)), 100)}% likely) — about ${Math.round(s.chance)}% chance all ${n} win. Every game is ticked ✓ or crossed ✗ here as soon as it ends.`
       : s.kind === 'double' ? `Two of the day's most likely results combined (each at least ${s.legs.reduce((m, l) => Math.min(m, Math.round(l.probability)), 100)}% likely) — about ${Math.round(s.chance)}% chance both win. Every game is ticked ✓ or crossed ✗ here as soon as it ends.`
       : `Total odds kept between 3 and 4, built from the steadiest markets with the highest combined chance (every leg at least ${s.legs.reduce((m, l) => Math.min(m, Math.round(l.probability)), 100)}% likely), using bookmaker-market probabilities with the margin removed where available. Even safe picks lose sometimes, and every game is ticked ✓ or crossed ✗ here as soon as it ends. ${s.legs.some((l) => l.bestBook) ? 'Best odds across 1xBet, Bet365, Pinnacle, Betway and others.' : 'Fair odds shown until bookmaker prices are on.'}`));
 }
@@ -587,8 +590,8 @@ function renderResults() {
       ...['banker', 'double', 'safe', 'value'].map((k) => d.days[S.calDay || dayKey(new Date())][k]).filter(Boolean).map((x) => slipCard(withLive(x))))
       : d.days ? h('p', { class: 'small', style: 'margin:0' }, 'No slip on this day. Choose a marked day in the calendar.') : null,
     h('div', { class: 'stats' },
-      h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Bankers won'), h('b', {}, r.bankers ? `${r.bankersWon} of ${r.bankers}` : '—')),
-      h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Safe doubles won'), h('b', {}, r.doubles ? `${r.doublesWon} of ${r.doubles}` : '—')),
+      h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Free safest slips won'), h('b', {}, r.bankers ? `${r.bankersWon} of ${r.bankers}` : '—')),
+      h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Free slips won'), h('b', {}, r.doubles ? `${r.doublesWon} of ${r.doubles}` : '—')),
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Premium slips won'), h('b', {}, r.premiumSlips ? `${r.premiumSlipsWon} of ${r.premiumSlips}` : '—')),
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Hit rate'), h('b', {}, r.hitRate == null ? '—' : r.hitRate + '%')),
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Picks settled'), h('b', {}, r.picks)),
