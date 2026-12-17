@@ -341,21 +341,25 @@ function slipCard(s, compact) {
     : s.status === 'lost' ? h('div', { class: 'slip-banner lost' }, icon('cross'), `Slip lost — ${won} of ${s.legs.length} correct`)
     : live ? h('div', { class: 'slip-banner live' }, h('span', { class: 'live-dot' }), `Live — ${won} of ${s.legs.length} won so far · updates automatically`)
     : null;
-  const premium = s.kind === 'value';
+  const premium = s.free === false || s.kind === 'value' || (s.kind === 'safe' && (s.date || '') >= '2026-12-17');
   const hidden = s.legs.some((l) => l.locked);
-  return h('section', { class: 'slip' + (compact ? ' compact' : '') + (premium ? ' premium' : ''), 'aria-label': premium ? 'Premium slip' : 'Free safe slip' },
+  const KIND = { banker: 'FREE · BANKER OF THE DAY', double: 'FREE · SAFE DOUBLE', safe: premium ? 'PREMIUM · ODDS 3–4' : 'FREE SLIP', value: 'PREMIUM · BIG ODDS' };
+  const n = s.legs.length;
+  return h('section', { class: 'slip' + (compact ? ' compact' : '') + (premium ? ' premium' : '') + (s.kind === 'banker' ? ' banker' : ''), 'aria-label': KIND[s.kind] || 'Slip' },
     h('div', { class: 'row' },
-      h('div', {}, h('span', { class: 'badge' + (premium ? ' gold' : '') }, premium ? `PREMIUM · BIG ODDS · ${s.legs.length} GAMES` : `FREE SLIP · ${s.legs.length} GAMES`),
-        !compact && s.chance ? h('div', { class: 'chance-big' }, h('b', {}, '≈ ' + Math.round(s.chance) + '%'), h('span', { class: 'small' }, ` chance all ${s.legs.length} win`)) : null,
+      h('div', {}, h('span', { class: 'badge' + (premium ? ' gold' : '') }, `${KIND[s.kind] || 'SLIP'} · ${n} GAME${n > 1 ? 'S' : ''}`),
+        !compact && s.chance ? h('div', { class: 'chance-big' }, h('b', {}, '≈ ' + Math.round(s.chance) + '%'), h('span', { class: 'small' }, n > 1 ? ` chance all ${n} win` : ' chance to win')) : null,
         compact ? h('div', { class: 'small', style: 'margin-top:6px' }, new Date(s.legs[0].kickoff).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })) : null),
       h('div', { style: 'text-align:right' }, h('div', { class: 'small' }, 'Total odds'), h('div', { class: 'big-odds', style: 'font-size:28px' }, odds(s.totalOdds)))),
     banner,
     h('div', { class: 'legs' }, s.legs.map(slipLeg)),
     compact || hidden ? null : stakeBox(s),
     compact || hidden ? null : h('button', { class: 'btn ghost', onclick: () => { const n = s.legs.filter((l) => addBet(l, { code: l.code, label: l.tip, odds: l.odds }, true)).length; toast(n ? `Tracking ${n} game${n > 1 ? 's' : ''} in My Bets` : 'Already in My Bets'); } }, 'Track this slip in My Bets'),
-    hidden && !compact ? h('a', { class: 'btn', href: '#premium', style: 'display:flex;align-items:center;justify-content:center' }, 'Unlock the big-odds slip') : null,
+    hidden && !compact ? h('a', { class: 'btn', href: '#premium', style: 'display:flex;align-items:center;justify-content:center' }, s.kind === 'value' ? 'Unlock the big-odds slip' : 'Unlock the odds 3–4 slip') : null,
     compact || hidden ? null : h('p', { class: 'small', style: 'margin:0' }, premium
-      ? `Bigger odds, bigger risk: about a ${Math.round(s.chance)}% chance all ${s.legs.length} win.`
+      ? `Bigger odds, bigger risk: about a ${Math.round(s.chance)}% chance all ${n} win.`
+      : s.kind === 'banker' ? `Our most likely result of the day across ${'23'} competitions — about ${Math.round(s.chance)}% likely, using bookmaker-market probabilities with the margin removed where available. Very likely is not certain: about ${Math.max(1, Math.round((100 - s.chance) / 10))} in 10 such picks still lose. ${s.legs.some((l) => l.bestBook) ? 'Best odds across major bookmakers.' : ''}`
+      : s.kind === 'double' ? `Two of the day's most likely results combined (each at least ${s.legs.reduce((m, l) => Math.min(m, Math.round(l.probability)), 100)}% likely) — about ${Math.round(s.chance)}% chance both win. Every game is ticked ✓ or crossed ✗ here as soon as it ends.`
       : `Total odds kept between 3 and 4, built from the steadiest markets with the highest combined chance (every leg at least ${s.legs.reduce((m, l) => Math.min(m, Math.round(l.probability)), 100)}% likely), using bookmaker-market probabilities with the margin removed where available. Even safe picks lose sometimes, and every game is ticked ✓ or crossed ✗ here as soon as it ends. ${s.legs.some((l) => l.bestBook) ? 'Best odds across 1xBet, Bet365, Pinnacle, Betway and others.' : 'Fair odds shown until bookmaker prices are on.'}`));
 }
 
@@ -435,13 +439,15 @@ function renderPicks() {
   if (!d) return mount(h('div', { class: 'stack' }, h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' })));
   const list = d.picks.filter((p) => S.league === 'All' || p.league === S.league);
   const chips = h('div', { class: 'chips', role: 'tablist', 'aria-label': 'Leagues' },
-    LEAGUES.map((l) => h('button', { class: 'chip', role: 'tab', 'aria-selected': String(l === S.league), onclick: () => { S.league = l; renderPicks(); } }, l)));
+    ['All', ...new Set((d.picks || []).map((p) => p.league))].map((l) => h('button', { class: 'chip', role: 'tab', 'aria-selected': String(l === S.league), onclick: () => { S.league = l; renderPicks(); } }, l)));
   const lockedCount = d.picks.filter((p) => p.locked).length;
   const main = h('div', { class: 'stack' },
     h('div', {}, h('div', { class: 'eyebrow' }, h('span', { class: 'dot-live' }), d.source === 'demo' ? 'Real fixtures · saved snapshot' : 'Live fixtures · updated automatically'),
-      h('h1', {}, 'New free slip every day')),
-    ...(d.freeSlips && d.freeSlips.length ? d.freeSlips : d.slip ? [d.slip] : []).map((x) => h('div', { class: 'stack', style: 'gap:8px' }, h('h2', { class: 'slip-day' }, (x.date ? dayTitle(x.date) : 'Free slip')), slipCard(withLive(x)))),
-    ...(d.premiumSlips && d.premiumSlips.length ? d.premiumSlips : d.premiumSlip ? [d.premiumSlip] : []).map((x) => slipCard(withLive(x))),
+      h('h1', {}, 'Free picks every day')),
+    ...[...new Set([...(d.freeSlips || []), ...(d.premiumSlips || [])].map((x) => x.date))].sort().map((day) => h('div', { class: 'stack', style: 'gap:10px' },
+      h('h2', { class: 'slip-day' }, dayTitle(day)),
+      ...(d.freeSlips || []).filter((x) => x.date === day).map((x) => slipCard(withLive(x))),
+      ...(d.premiumSlips || []).filter((x) => x.date === day).map((x) => slipCard(withLive({ ...x, free: false }))))),
     d.error && !d.picks.length ? h('div', { class: 'panel' }, 'Fixtures are refreshing — please check back in a few minutes.') : null,
     d.pickOfTheDay ? heroCard(d.pickOfTheDay) : null,
     list.length ? h('h2', {}, 'More predictions') : null,
@@ -510,15 +516,22 @@ const dayKey = (dt) => dt.toLocaleDateString('en-CA', { timeZone: TZ });
 function dayTitle(day) {
   const t = dayKey(new Date()), tm = dayKey(new Date(Date.now() + 864e5)), y = dayKey(new Date(Date.now() - 864e5));
   const label = new Date(day + 'T12:00:00Z').toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
-  return (day === t ? "Today's free slip · " : day === tm ? "Tomorrow's free slip · " : day === y ? "Yesterday's free slip · " : 'Free slip · ') + label;
+  return (day === t ? 'Today · ' : day === tm ? 'Tomorrow · ' : day === y ? 'Yesterday · ' : '') + label;
 }
-function dayStatus(entry) {
-  const x = entry && entry.safe;
-  if (!x) return null;
+function slipState(x) {
   const st = x.legs.map((l) => l.status);
   if (st.includes('lost')) return 'lost';
   if (st.length && st.every((v) => v === 'won' || v === 'void')) return 'won';
   return x.legs.some((l) => new Date(l.kickoff) <= new Date()) ? 'live' : 'pending';
+}
+// a day is ✓ when all its free picks won, ✗ when all lost, ◐ when some won
+function dayStatus(entry) {
+  if (!entry) return null;
+  const free = ['banker', 'double', 'safe'].map((k) => entry[k]).filter((x) => x && (x.free === true || (x.free === undefined && x.kind === 'safe')));
+  if (!free.length) return null;
+  const st = free.map(slipState);
+  if (st.some((v) => v === 'live' || v === 'pending')) return st.includes('live') ? 'live' : 'pending';
+  return st.every((v) => v === 'won') ? 'won' : st.every((v) => v === 'lost') ? 'lost' : 'mixed';
 }
 function calendar(days) {
   const sel = S.calDay || dayKey(new Date());
@@ -533,7 +546,7 @@ function calendar(days) {
     const key = `${yy}-${String(mm).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
     const st = dayStatus(days[key]);
     cells.push(h('button', { class: `cal-c ${st || 'none'}${key === sel ? ' sel' : ''}${key === today ? ' today' : ''}`, 'aria-label': `${key}: ${st || 'no slip'}`, 'aria-pressed': String(key === sel), disabled: !days[key],
-      onclick: () => { S.calDay = key; renderResults(); } }, h('span', { class: 'cal-n' }, String(d)), h('span', { class: 'cal-i' }, st === 'won' ? '✓' : st === 'lost' ? '✗' : st === 'live' ? '●' : st === 'pending' ? '○' : '')));
+      onclick: () => { S.calDay = key; renderResults(); } }, h('span', { class: 'cal-n' }, String(d)), h('span', { class: 'cal-i' }, st === 'won' ? '✓' : st === 'lost' ? '✗' : st === 'mixed' ? '◐' : st === 'live' ? '●' : st === 'pending' ? '○' : '')));
   }
   const shift = (n) => { const dt = new Date(Date.UTC(yy, mm - 1 + n, 1)); S.calMonth = dt.toISOString().slice(0, 7); renderResults(); };
   const keys = Object.keys(days).filter((k) => k.startsWith(`${yy}-${String(mm).padStart(2, '0')}`));
@@ -543,7 +556,7 @@ function calendar(days) {
       h('div', { style: 'text-align:center' }, h('b', {}, first.toLocaleDateString([], { month: 'long', year: 'numeric', timeZone: 'UTC' })), h('div', { class: 'small' }, `Free slips: ${won} won · ${lost} lost`)),
       h('button', { class: 'icon-btn', 'aria-label': 'Next month', onclick: () => shift(1) }, '›')),
     h('div', { class: 'cal-g' }, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((w) => h('span', { class: 'cal-w' }, w)), cells),
-    h('div', { class: 'cal-key small' }, h('span', {}, '✓ won'), h('span', {}, '✗ lost'), h('span', {}, '● in play'), h('span', {}, '○ upcoming')));
+    h('div', { class: 'cal-key small' }, h('span', {}, '✓ all free picks won'), h('span', {}, '◐ some won'), h('span', {}, '✗ lost'), h('span', {}, '● in play'), h('span', {}, '○ upcoming')));
 }
 
 function renderResults() {
@@ -563,11 +576,11 @@ function renderResults() {
     d.days ? calendar(d.days) : null,
     d.days && d.days[S.calDay || dayKey(new Date())] ? h('div', { class: 'stack', style: 'gap:10px' },
       h('h2', { class: 'slip-day' }, dayTitle(S.calDay || dayKey(new Date()))),
-      d.days[S.calDay || dayKey(new Date())].safe ? slipCard(withLive(d.days[S.calDay || dayKey(new Date())].safe)) : null,
-      d.days[S.calDay || dayKey(new Date())].value ? slipCard(withLive(d.days[S.calDay || dayKey(new Date())].value)) : null)
+      ...['banker', 'double', 'safe', 'value'].map((k) => d.days[S.calDay || dayKey(new Date())][k]).filter(Boolean).map((x) => slipCard(withLive(x))))
       : d.days ? h('p', { class: 'small', style: 'margin:0' }, 'No slip on this day. Choose a marked day in the calendar.') : null,
     h('div', { class: 'stats' },
-      h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Free safe slips won'), h('b', {}, r.slips ? `${r.slipsWon} of ${r.slips}` : '—')),
+      h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Bankers won'), h('b', {}, r.bankers ? `${r.bankersWon} of ${r.bankers}` : '—')),
+      h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Safe doubles won'), h('b', {}, r.doubles ? `${r.doublesWon} of ${r.doubles}` : '—')),
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Premium slips won'), h('b', {}, r.premiumSlips ? `${r.premiumSlipsWon} of ${r.premiumSlips}` : '—')),
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Hit rate'), h('b', {}, r.hitRate == null ? '—' : r.hitRate + '%')),
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Picks settled'), h('b', {}, r.picks)),

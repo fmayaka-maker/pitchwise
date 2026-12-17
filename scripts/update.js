@@ -19,7 +19,17 @@ const SLIP_LEGS = Number(process.env.SLIP_LEGS || 4);
 const SLIP_TARGET = Number(process.env.SLIP_TARGET_ODDS || 5);
 const SAFE_MIN = Number(process.env.SAFE_MIN_CHANCE || 62); // every free leg must be at least this likely, %
 const ODDS = process.env.ODDS_ENABLED !== 'false'; // bookmaker odds on by default
-const LEAGUES = { 2: 'Champions League', 39: 'Premier League', 140: 'LaLiga', 135: 'Serie A', 78: 'Bundesliga', 61: 'Ligue 1' };
+const LEAGUES = {
+  // top tier (most reliable markets)
+  2: 'Champions League', 39: 'Premier League', 140: 'LaLiga', 135: 'Serie A', 78: 'Bundesliga', 61: 'Ligue 1',
+  // so there are games every day, midweek included
+  3: 'Europa League', 848: 'Conference League', 40: 'Championship', 88: 'Eredivisie', 94: 'Primeira Liga',
+  203: 'Süper Lig', 144: 'Belgian Pro League', 179: 'Scottish Premiership', 307: 'Saudi Pro League',
+  262: 'Liga MX', 188: 'A-League', 45: 'FA Cup', 48: 'EFL Cup', 143: 'Copa del Rey', 137: 'Coppa Italia', 81: 'DFB-Pokal', 66: 'Coupe de France',
+};
+// order in which predictions are fetched when the daily API budget is tight
+const TIER = [2, 39, 140, 135, 78, 61, 3, 848, 48, 143, 137, 81, 45, 66, 40, 88, 94, 203, 179, 144, 307, 262, 188];
+const leagueRank = (name) => { const id = Object.keys(LEAGUES).find((k) => LEAGUES[k] === name); const i = TIER.indexOf(Number(id)); return i < 0 ? 99 : i; };
 const LIVE = ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE', 'INT'];
 const DONE = ['FT', 'AET', 'PEN'];
 const VOID = ['PST', 'CANC', 'ABD', 'AWD', 'WO'];
@@ -74,6 +84,7 @@ async function liveData(state) {
     }
   }
   const cache = state.cache || {};
+  upcoming.sort((a, b) => a.kickoff.slice(0, 10).localeCompare(b.kickoff.slice(0, 10)) || leagueRank(a.league) - leagueRank(b.league));
   for (const f of upcoming) {
     const c = cache[f.id];
     const soon = new Date(f.kickoff) - now < 8 * 3600e3;
@@ -215,6 +226,44 @@ function buildSafeSlip(picks, LEGS = SLIP_LEGS) {
   return null;
 }
 
+// High-chance combo: N different games, steady markets only, every leg at least minP % likely,
+// total odds between lo and hi; picks the combination with the highest chance that ALL legs win.
+// Legs priced from real bookmaker markets (margin removed) are preferred over model-only legs.
+function buildCombo(picks, { legs, lo, hi, minP, minOdds = 1.1, maxOdds = 1.9 }) {
+  const now = Date.now();
+  const games = picks.filter((p) => new Date(p.kickoff) - now > 20 * 60e3).slice(0, 30);
+  const pool = [];
+  for (const g of games) {
+    g.markets.filter((m) => SAFE_MARKETS.has(m.code) && m.probability >= minP && m.odds >= minOdds && m.odds <= maxOdds)
+      .sort((a, b) => (b.source !== 'model') - (a.source !== 'model') || b.probability - a.probability).slice(0, 3)
+      .forEach((m) => pool.push({ g, m }));
+  }
+  if (new Set(pool.map((x) => x.g.fixtureId)).size < legs) return null;
+  let best = null;
+  const walk = (start, chosen, prod, logp, used) => {
+    if (prod > hi * 1.02) return;
+    if (chosen.length === legs) {
+      const inRange = prod >= lo && prod <= hi;
+      const backed = chosen.filter((c) => c.m.source !== 'model').length;
+      const tier = chosen.reduce((t, c) => t + Math.min(leagueRank(c.g.league), 20), 0);
+      const score = (inRange ? 0 : 10 + Math.abs(prod - lo)) - logp - backed * 0.03 + tier * 0.002;
+      if (!best || score < best.score) best = { score, chosen: chosen.slice(), prod };
+      return;
+    }
+    for (let i = start; i < pool.length; i++) {
+      if (used.has(pool[i].g.fixtureId)) continue;
+      used.add(pool[i].g.fixtureId); chosen.push(pool[i]);
+      walk(i + 1, chosen, prod * pool[i].m.odds, logp + Math.log(pool[i].m.probability / 100), used);
+      chosen.pop(); used.delete(pool[i].g.fixtureId);
+    }
+  };
+  walk(0, [], 1, 0, new Set());
+  return best && best.prod >= lo * 0.9 ? best.chosen : null;
+}
+const BANKER_MIN = Number(process.env.BANKER_MIN_CHANCE || 84);
+const buildBanker = (picks) => { const c = buildCombo(picks, { legs: 1, lo: 1.1, hi: 1.35, minP: BANKER_MIN, minOdds: 1.08, maxOdds: 1.4 }); return c && makeSlip(c, 'banker'); };
+const buildDouble = (picks) => { const c = buildCombo(picks, { legs: 2, lo: 1.45, hi: 1.9, minP: 74, minOdds: 1.12, maxOdds: 1.5 }); return c && makeSlip(c, 'double'); };
+
 function makeSlip(chosen, kind) {
   const legs = chosen.sort((a, b) => a.g.kickoff.localeCompare(b.g.kickoff)).map(({ g, m }) => ({
     fixtureId: g.fixtureId, league: g.league, kickoff: g.kickoff, home: g.home, away: g.away, probs: g.probs, xg: g.xg,
@@ -341,10 +390,10 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
   if (picks) {
     for (const day of [today, tomorrow]) {
       const used = new Set(state.slips.filter((x) => x.date === day).flatMap((x) => x.legs.map((l) => l.fixtureId)));
-      for (const [kind, build] of [['safe', buildSafeSlip], ['value', buildSlip]]) {
+      for (const [kind, build] of [['banker', buildBanker], ['double', buildDouble], ['safe', buildSafeSlip], ['value', buildSlip]]) {
         if (state.slips.find((x) => x.kind === kind && x.date === day)) continue;
         const games = picks.filter((p) => dayOf(p.kickoff) === day && !used.has(p.fixtureId));
-        const fresh = build(games, SLIP_LEGS) || build(games, SLIP_LEGS - 1);
+        const fresh = ['banker', 'double'].includes(kind) ? build(games) : build(games, SLIP_LEGS) || build(games, SLIP_LEGS - 1);
         if (fresh) {
           Object.assign(fresh, { date: day, source: data ? data.source : 'demo', id: kind + '-' + day });
           state.slips.unshift(fresh); publish = true;
@@ -358,11 +407,14 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
   // the premium slip's tips stay hidden until kick-off of each game
   const lockLeg = (l) => (new Date(l.kickoff) <= Date.now() || ['won', 'lost', 'void'].includes(l.status) ? l : { fixtureId: l.fixtureId, league: l.league, kickoff: l.kickoff, home: l.home, away: l.away, status: l.status, locked: true });
   const lockSlip = (x) => x && { ...x, legs: x.legs.map(lockLeg) };
-  const slip = ofDay('safe', today) || state.slips.find((x) => x.kind === 'safe' && isOpen(x)) || ofDay('safe', tomorrow);
+  const FREE = ['banker', 'double'], PREMIUM = ['safe', 'value'];
+  // older days (before 17 Dec 2026) had the 3-4 odds slip as the free slip
+  const isFreeSlip = (x) => FREE.includes(x.kind) || (x.kind === 'safe' && x.date < '2026-12-17');
+  const slip = ofDay('banker', today) || ofDay('banker', tomorrow);
   const vslip = ofDay('value', today) || ofDay('value', tomorrow);
   const premiumSlip = lockSlip(vslip);
-  const freeSlips = [ofDay('safe', today), ofDay('safe', tomorrow)].filter(Boolean);
-  const premiumSlips = [ofDay('value', today), ofDay('value', tomorrow)].filter(Boolean);
+  const freeSlips = [today, tomorrow].flatMap((d) => FREE.map((k) => ofDay(k, d))).filter(Boolean);
+  const premiumSlips = [today, tomorrow].flatMap((d) => PREMIUM.map((k) => ofDay(k, d))).filter(Boolean);
   state.slips = state.slips.slice(0, 240); // about 4 months of daily slips
 
   if (await updateFx(state)) publish = true;
@@ -395,11 +447,17 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
         picks: settled.length, won: won.length, hitRate: settled.length ? Math.round((won.length / settled.length) * 100) : null,
         profitUnits: +(won.reduce((s, h) => s + (h.odds - 1), 0) - (settled.length - won.length)).toFixed(2),
         today,
-        slips: done.filter((s) => s.kind === 'safe').length, slipsWon: done.filter((s) => s.kind === 'safe' && s.status === 'won').length,
-        premiumSlips: done.filter((s) => s.kind === 'value').length, premiumSlipsWon: done.filter((s) => s.kind === 'value' && s.status === 'won').length,
+        slips: done.filter(isFreeSlip).length, slipsWon: done.filter((s) => isFreeSlip(s) && s.status === 'won').length,
+        bankers: done.filter((s) => s.kind === 'banker').length, bankersWon: done.filter((s) => s.kind === 'banker' && s.status === 'won').length,
+        doubles: done.filter((s) => s.kind === 'double').length, doublesWon: done.filter((s) => s.kind === 'double' && s.status === 'won').length,
+        premiumSlips: done.filter((s) => !isFreeSlip(s)).length, premiumSlipsWon: done.filter((s) => !isFreeSlip(s) && s.status === 'won').length,
       },
-      slips: state.slips.filter((s) => s !== slip && !(s === vslip && isOpen(s))).slice(0, 30).map((x) => (x.kind === 'value' ? lockSlip(x) : x)),
-      days: Object.fromEntries([...new Set(state.slips.map((x) => x.date))].map((d) => [d, { safe: ofDay('safe', d), value: lockSlip(ofDay('value', d)) }])),
+      slips: [],
+      days: Object.fromEntries([...new Set(state.slips.map((x) => x.date))].map((d) => [d, Object.fromEntries(['banker', 'double', 'safe', 'value'].map((k) => {
+        const x = ofDay(k, d); if (!x) return [k, null];
+        const out = isFreeSlip(x) ? x : lockSlip(x);
+        return [k, { ...out, free: isFreeSlip(x), legs: out.legs.map(({ markets, books, alts, ...l }) => l) }];
+      }))])),
       settled: settled.slice(0, 50),
       recent: data ? data.recent.slice(0, 40) : read(path.join(OUT, 'results.json'), { recent: [] }).recent,
     });
@@ -407,5 +465,5 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
   state.budget = budget;
   write(STATE, state);
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `publish=${publish}\n`);
-  console.log(`budget=${budget.used}/${DAILY_BUDGET} publish=${publish} full=${!!data} safe=${slip ? slip.status + ' @' + slip.totalOdds + ' ' + slip.chance + '%' : 'none'} premium=${vslip ? '@' + vslip.totalOdds : 'none'} api_calls=${calls}`);
+  console.log(`budget=${budget.used}/${DAILY_BUDGET} publish=${publish} full=${!!data} banker=${slip ? slip.legs[0].tip + ' ' + slip.chance + '%' : 'none'} double=${freeSlips.find((x) => x.kind === 'double')?.chance ?? 'none'}% premium=${vslip ? '@' + vslip.totalOdds : 'none'} api_calls=${calls}`);
 })();

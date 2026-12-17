@@ -4,7 +4,12 @@
 import { json } from '../_lib.js';
 import { wakeRobot } from '../_wake.js';
 
-const LEAGUES = { 2: 'Champions League', 39: 'Premier League', 140: 'LaLiga', 135: 'Serie A', 78: 'Bundesliga', 61: 'Ligue 1' };
+const LEAGUES = {
+  2: 'Champions League', 39: 'Premier League', 140: 'LaLiga', 135: 'Serie A', 78: 'Bundesliga', 61: 'Ligue 1',
+  3: 'Europa League', 848: 'Conference League', 40: 'Championship', 88: 'Eredivisie', 94: 'Primeira Liga',
+  203: 'Süper Lig', 144: 'Belgian Pro League', 179: 'Scottish Premiership', 307: 'Saudi Pro League',
+  262: 'Liga MX', 188: 'A-League', 45: 'FA Cup', 48: 'EFL Cup', 143: 'Copa del Rey', 137: 'Coppa Italia', 81: 'DFB-Pokal', 66: 'Coupe de France',
+};
 const LIVE = ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE', 'INT'];
 const TZ = 'Africa/Nairobi';
 

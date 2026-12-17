@@ -191,3 +191,6 @@ button.alt{cursor:pointer}button.alt:hover{border-color:var(--accent);color:var(
 .cal-c.sel{outline:2px solid var(--blue);outline-offset:1px}
 .cal-i{font-size:13px;line-height:1}
 .cal-key{display:flex;gap:12px;flex-wrap:wrap;margin-top:10px}
+.slip.banker{border-color:var(--accent-line);box-shadow:0 0 0 1px var(--accent-line)}
+.cal-c.mixed{background:linear-gradient(135deg,var(--accent) 0 50%,var(--lost-bg) 50% 100%);color:var(--text);border-color:var(--line2)}
+.cal-c.mixed .cal-n{text-shadow:0 0 4px #000}
