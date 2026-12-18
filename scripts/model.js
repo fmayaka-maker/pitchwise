@@ -23,7 +23,9 @@ const FD_CODES = {
   Eredivisie: 'N1', 'Primeira Liga': 'P1', 'Süper Lig': 'T1', 'Belgian Pro League': 'B1', 'Scottish Premiership': 'SC0',
 };
 // relative league strength on the log-goals scale (for cross-league cup / European games)
-const LEAGUE_STRENGTH = { E0: 0, SP1: -0.05, I1: -0.07, D1: -0.07, F1: -0.13, P1: -0.2, N1: -0.22, B1: -0.28, T1: -0.3, E1: -0.35, SC0: -0.4 };
+// extra divisions, rated so jackpot games outside the main leagues still get an analysis
+const EXTRA_CODES = ['E2', 'E3', 'D2', 'SP2', 'I2', 'F2', 'SC1', 'G1'];
+const LEAGUE_STRENGTH = { E2: -0.55, E3: -0.7, D2: -0.42, SP2: -0.45, I2: -0.47, F2: -0.52, SC1: -0.75, G1: -0.42, E0: 0, SP1: -0.05, I1: -0.07, D1: -0.07, F1: -0.13, P1: -0.2, N1: -0.22, B1: -0.28, T1: -0.3, E1: -0.35, SC0: -0.4 };
 
 function seasonCodes(now = new Date()) {
   const y = now.getUTCMonth() >= 6 ? now.getUTCFullYear() : now.getUTCFullYear() - 1; // season starts mid-year
@@ -119,7 +121,7 @@ const ALIAS = {
   'west brom': 'west bromwich', 'qpr': 'queens park rangers', "m'gladbach": 'monchengladbach', 'ein frankfurt': 'eintracht frankfurt',
   'fc koln': 'koln', '1 fc cologne': 'koln', 'fc cologne': 'koln', cologne: 'koln', '1 fc koln': 'koln', 'bayern munich': 'bayern munchen', 'ath madrid': 'atletico madrid', 'ath bilbao': 'athletic', 'sociedad': 'real sociedad',
   'betis': 'real betis', 'celta': 'celta vigo', 'espanol': 'espanyol', 'la coruna': 'deportivo la coruna', 'paris sg': 'paris saint germain',
-  'st etienne': 'saint etienne', 'inter': 'inter', 'milan': 'ac milan', 'sp lisbon': 'sporting', 'sp braga': 'braga', 'psv eindhoven': 'psv',
+  'st etienne': 'saint etienne', 'inter': 'inter', 'milan': 'ac milan', 'sp lisbon': 'sporting', 'sp braga': 'braga', 'psv eindhoven': 'psv', 'vitoria sc': 'guimaraes', 'vitoria guimaraes': 'guimaraes', 'kvc westerlo': 'westerlo', 'borussia monchengladbach': 'monchengladbach', 'borussia dortmund': 'dortmund', 'rb leipzig': 'leipzig', 'vfl bochum': 'bochum', '1 fc magdeburg': 'magdeburg', 'fc schalke 04': 'schalke 04', 'olympiakos piraeus': 'olympiakos',
 };
 const strip = (s) => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim();
 const tokens = (s) => { const a = ALIAS[strip(s)] || strip(s); return a.replace(/'/g, '').split(' ').filter((t) => t && !STOP.has(t)).map((t) => t.replace(/^utd$/, 'united')); };
@@ -200,7 +202,7 @@ async function buildModels(fetchText) {
   const [cur, prev] = seasonCodes();
   const models = {};
   const leagues = [];
-  for (const code of Object.values(FD_CODES)) {
+  for (const code of [...Object.values(FD_CODES), ...EXTRA_CODES]) {
     try {
       const rows = [];
       for (const season of [cur, prev]) {

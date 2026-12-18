@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { priceMarkets, settle, collectBookOdds } = require('./markets');
 const MODEL = require('./model');
+const JACKPOT = require('./jackpot');
 let MODELS = {};
 
 const ROOT = path.join(__dirname, '..');
@@ -456,7 +457,21 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
       }
     }
     publish = true;
+    // slim copy of every priced fixture, for jackpot predictions between full refreshes
+    state.jpPool = picks.map((g) => {
+      const mk = (c) => g.markets.find((m) => m.code === c);
+      const [m1, mx, m2] = ['1', 'X', '2'].map(mk);
+      if (!m1 || !mx || !m2) return null;
+      return {
+        fixtureId: g.fixtureId, league: g.league, kickoff: g.kickoff, home: g.home, away: g.away, xg: g.xg,
+        p1: m1.probability, px: mx.probability, p2: m2.probability, source: g.marketBacked ? 'market' : g.oursBacked ? 'ours' : 'provider',
+        whyBy: Object.fromEntries([m1, mx, m2].map((m) => [m.code, whyText({ home: g.home, away: g.away, ours: g.ours }, m)])),
+      };
+    }).filter(Boolean);
   }
+  // results for jackpot games
+  state.jpResults = state.jpResults || {};
+  if (data) for (const r of data.recent || []) if (r.hg != null) state.jpResults[r.id] = [r.hg, r.ag];
 
   // 3) New free slip once the last one is finished (or none yet)
   // ONE free slip and ONE premium slip per day (Nairobi calendar day), built from that day's games.
@@ -504,6 +519,27 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
   if (data) {
     const rows = data.all || data.upcoming.map((f) => ({ id: f.id, league: f.league, kickoff: f.kickoff, home: f.home, away: f.away, status: 'NS', elapsed: null, hg: null, ag: null }));
     write(path.join(OUT, 'scores.json'), { updatedAt: new Date().toISOString(), source: data.source, fixtures: rows.sort((a, b) => a.kickoff.localeCompare(b.kickoff)) });
+  }
+
+  // Jackpot predictions from jackpot.txt (rebuilt when the list, the prices or results change)
+  {
+    const text = JACKPOT.readList(path.join(__dirname, '..', 'jackpot.txt'));
+    const pool = (state.jpPool || []).map((p) => ({ ...p, why: null }));
+    const jps = JACKPOT.buildJackpots(text, pool, MODELS);
+    for (const j of jps) for (const g of j.games) {
+      const row = pool.find((p) => p.fixtureId && p.fixtureId === g.fixtureId);
+      if (row && g.pick) g.why = (state.jpPool.find((p) => p.fixtureId === row.fixtureId).whyBy || {})[g.pick] || g.why;
+      const res = g.fixtureId && state.jpResults[g.fixtureId];
+      if (res) {
+        const [hg, ag] = res, o = hg > ag ? '1' : hg === ag ? 'X' : '2';
+        Object.assign(g, { score: res, result: o, status: g.pick ? (o === g.pick ? 'won' : g.useDouble && g.double.includes(o) ? 'won-double' : 'lost') : 'done' });
+      }
+    }
+    const sig = JSON.stringify(jps.map((j) => [j.id, j.games.map((g) => [g.pick, g.p1, g.status])]));
+    if (sig !== state.jpSig || !fs.existsSync(path.join(OUT, 'jackpot.json'))) {
+      state.jpSig = sig; publish = true;
+      write(path.join(OUT, 'jackpot.json'), { updatedAt: new Date().toISOString(), jackpots: jps });
+    }
   }
 
   // 4) Publish

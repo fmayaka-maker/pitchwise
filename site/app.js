@@ -30,7 +30,7 @@
       const r = await real('data/scores.json' + bust(), { cache: 'no-store' });
       return r.ok ? json(await r.json()) : json({ fixtures: [] });
     }
-    if (u === '/api/results' || u === '/api/fx') { const r = await real('data/' + u.slice(5) + '.json' + bust(), { cache: 'no-store' }); return json(await r.json()); }
+    if (u === '/api/results' || u === '/api/fx' || u === '/api/jackpot') { const r = await real('data/' + u.slice(5) + '.json' + bust(), { cache: 'no-store' }); return json(await r.json()); }
     const r = await server(u, opts);
     if (r) return r;
     if (u === '/api/plans') return json({ plans: PLANS, methods: { paystack: false } });
@@ -454,6 +454,7 @@ function renderPicks() {
   const main = h('div', { class: 'stack' },
     h('div', {}, h('div', { class: 'eyebrow' }, h('span', { class: 'dot-live' }), d.source === 'demo' ? 'Real fixtures · saved snapshot' : 'Live fixtures · updated automatically'),
       h('h1', {}, 'Free picks every day')),
+    h('a', { class: 'panel jp-promo', href: '#jackpot' }, h('div', {}, h('b', {}, 'SportPesa Jackpot predictions'), h('div', { class: 'small' }, 'All jackpot games analysed — single picks or with doubles')), h('span', { 'aria-hidden': 'true' }, '›')),
     ...[...new Set([...(d.freeSlips || []), ...(d.premiumSlips || [])].map((x) => x.date))].sort().map((day) => h('div', { class: 'stack', style: 'gap:10px' },
       h('h2', { class: 'slip-day' }, dayTitle(day)),
       ...(d.freeSlips || []).filter((x) => x.date === day).map((x) => slipCard(withLive(x))),
@@ -696,6 +697,72 @@ function openAccount() {
 }
 
 // ---------- router ----------
+// ---------- Jackpot predictions (SportPesa Mega / Midweek Jackpot) ----------
+async function loadJackpot() { S.jackpot = await api('/api/jackpot').catch(() => ({ jackpots: [] })); }
+function jpLive(g) {
+  const f = g.fixtureId && (S.scores?.fixtures || []).find((x) => x.id === g.fixtureId);
+  if (g.status) return { st: g.status, score: g.score };
+  if (!f) return { st: new Date(g.kickoff) <= new Date() ? 'started' : 'pending' };
+  if (DONE_ST.includes(f.status) && f.hg != null) {
+    const o = f.hg > f.ag ? '1' : f.hg === f.ag ? 'X' : '2';
+    return { st: !g.pick ? 'done' : o === g.pick ? 'won' : S.jpMode === 'doubles' && g.useDouble && g.double.includes(o) ? 'won-double' : 'lost', score: [f.hg, f.ag] };
+  }
+  if (LIVE_ST.includes(f.status)) return { st: 'live', score: [f.hg ?? 0, f.ag ?? 0], minute: f.status === 'HT' ? 'HT' : f.elapsed ? f.elapsed + "'" : 'Live' };
+  return { st: 'pending' };
+}
+function jpRow(g) {
+  const dbl = S.jpMode === 'doubles' && g.useDouble;
+  const tip = dbl ? g.double : g.pick;
+  const lv = jpLive(g);
+  let st = lv.st; if (st === 'won-double') st = S.jpMode === 'doubles' ? 'won' : 'lost';
+  const mark = st === 'won' ? h('span', { class: 'jp-st won', 'aria-label': 'Correct' }, '✓') : st === 'lost' ? h('span', { class: 'jp-st lost', 'aria-label': 'Wrong' }, '✗') : st === 'live' ? h('span', { class: 'jp-st live' }, lv.minute || 'Live') : null;
+  const bar = !g.noData ? h('div', { class: 'jp-bar', 'aria-label': `Chances: home ${pct(g.p1)}, draw ${pct(g.px)}, away ${pct(g.p2)}` },
+    h('span', { style: `width:${g.p1}%`, class: tip.includes('1') ? 'on' : '' }, pct(g.p1)),
+    h('span', { style: `width:${g.px}%`, class: tip.includes('X') ? 'on' : '' }, pct(g.px)),
+    h('span', { style: `width:${g.p2}%`, class: tip.includes('2') ? 'on' : '' }, pct(g.p2))) : h('div', { class: 'small' }, 'Little data for this game — covered with a double');
+  return h('details', { class: 'jp-row' + (st === 'won' ? ' won' : st === 'lost' ? ' lost' : '') },
+    h('summary', {},
+      h('span', { class: 'jp-n' }, g.n),
+      h('div', { class: 'jp-teams' },
+        h('div', {}, g.home, lv.score ? h('b', { class: 'jp-score' }, ` ${lv.score[0]}–${lv.score[1]} `) : ' vs ', g.away),
+        h('div', { class: 'small' }, (g.kickoff ? fmtDT(g.kickoff) : '') + (g.league ? ' · ' + g.league : ''))),
+      h('span', { class: 'jp-tip' + (dbl ? ' dbl' : '') }, tip), mark),
+    h('div', { class: 'jp-body' }, bar,
+      g.pick ? h('div', { class: 'small' }, `Our pick ${g.pick} (${pct(g.pickP)})` + (g.useDouble ? ` · double ${g.double} covers ${pct(g.doubleP)}` : '')) : null,
+      g.why && g.why.length ? h('ul', { class: 'why-list' }, g.why.map((t) => h('li', {}, t))) : null));
+}
+function renderJackpot() {
+  const d = S.jackpot;
+  if (!d) return mount(h('div', { class: 'stack' }, h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' })));
+  S.jpMode = S.jpMode || 'single';
+  if (!d.jackpots || !d.jackpots.length) return mount(h('div', { class: 'stack' }, h('h1', {}, 'Jackpot predictions'), h('div', { class: 'panel' }, 'This week\'s jackpot games will appear here soon.')));
+  const parts = d.jackpots.map((j) => {
+    const tips = j.games.map((g) => (S.jpMode === 'doubles' && g.useDouble ? g.double : g.pick));
+    const nD = j.games.filter((g) => g.useDouble).length, n3 = j.games.filter((g) => g.noData).length;
+    const correct = j.games.filter((g) => { const s = jpLive(g).st; return s === 'won' || (s === 'won-double' && S.jpMode === 'doubles'); }).length;
+    const settled = j.games.filter((g) => ['won', 'lost', 'won-double'].includes(jpLive(g).st)).length;
+    const copy = () => { const t = j.games.map((g, i) => `${g.n}. ${g.home} v ${g.away}: ${tips[i]}`).join('\n'); navigator.clipboard?.writeText(t).then(() => toast('Picks copied'), () => toast('Could not copy')); };
+    return h('section', { class: 'stack', style: 'gap:10px' },
+      h('div', { class: 'panel' },
+        h('div', { class: 'eyebrow' }, 'FREE · ' + j.games.length + ' GAMES'),
+        h('h2', { style: 'margin:4px 0' }, j.name),
+        h('div', { class: 'small' }, j.firstKickoff ? 'Closes at first kick-off: ' + fmtDT(j.firstKickoff) : ''),
+        h('div', { class: 'chips', role: 'tablist', style: 'margin-top:10px' },
+          h('button', { class: 'chip', role: 'tab', 'aria-selected': String(S.jpMode === 'single'), onclick: () => { S.jpMode = 'single'; renderJackpot(); } }, 'Single picks'),
+          h('button', { class: 'chip', role: 'tab', 'aria-selected': String(S.jpMode === 'doubles'), onclick: () => { S.jpMode = 'doubles'; renderJackpot(); } }, `${nD} doubles · ${j.lines.toLocaleString()} lines`)),
+        h('div', { class: 'small', style: 'margin-top:8px' },
+          settled ? `${correct} of ${settled} finished games correct so far. ` : '',
+          `We expect about ${Math.round(j.expectedCorrect)} of ${j.games.length} correct with single picks.` + (n3 ? ` ${n3} game(s) have little data, so we always cover them with a double.` : '')),
+        h('button', { class: 'btn ghost', style: 'margin-top:10px', onclick: copy }, 'Copy picks')),
+      ...j.games.map(jpRow));
+  });
+  mount(h('div', { class: 'layout' }, h('div', { class: 'stack' },
+    h('div', {}, h('div', { class: 'eyebrow' }, h('span', { class: 'dot-live' }), 'SportPesa Kenya jackpots'), h('h1', {}, 'Jackpot predictions')),
+    ...parts,
+    h('div', { class: 'panel small' }, 'Each game is analysed with our ratings model, cross-checked with bookmaker odds where available. Getting every game right is very hard, so even strong picks rarely win the full jackpot — aim for the bonuses and only stake what you can afford. 18+ only. Pitchwise is independent and not linked to SportPesa.')),
+    h('aside', { class: 'stack' }, promoPanel())));
+}
+
 async function route() {
   const page = (location.hash || '#picks').slice(1);
   document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === page));
@@ -705,6 +772,7 @@ async function route() {
     else if (page === 'live') { renderLive(); await Promise.all([loadScores(), S.picks ? null : loadPicks()]); renderLive(); }
     else if (page === 'results') { renderResults(); await loadResults(); renderResults(); }
     else if (page === 'premium') { renderPremium(); await loadPlans(); renderPremium(); }
+    else if (page === 'jackpot') { renderJackpot(); await Promise.all([loadJackpot(), S.scores ? null : loadScores()]); renderJackpot(); }
     else { renderPicks(); await Promise.all([S.picks ? null : loadPicks(), S.scores ? null : loadScores()]); renderPicks(); }
   } catch (e) {
     mount(h('div', { class: 'panel' }, 'Could not load — check your connection and try again.'));
@@ -734,7 +802,7 @@ window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); })
     try {
       await Promise.all([loadPicks(), loadScores()]);
       const pg = (location.hash || '#picks').slice(1);
-      if (pg === 'picks') renderPicks(); else if (pg === 'live') renderLive(); else if (pg === 'mybets') renderMyBets();
+      if (pg === 'picks') renderPicks(); else if (pg === 'jackpot') renderJackpot(); else if (pg === 'live') renderLive(); else if (pg === 'mybets') renderMyBets();
       updateBetCount();
     } catch (e) {}
   }, 15e3);

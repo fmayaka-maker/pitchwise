@@ -1,0 +1,22 @@
+# Pitchwise jackpot list. Edit this file each week on GitHub.
+# One game per line:  date time | Home vs Away   (Kenya time)
+# Start each jackpot with a "name:" line. Lines starting with # are ignored.
+
+name: SportPesa Mega Jackpot
+2026-12-19 17:00 | AC Milan vs Como
+2026-12-19 17:30 | Osasuna vs Villarreal
+2026-12-19 17:30 | RB Leipzig vs Borussia Dortmund
+2026-12-19 19:30 | VfL Bochum vs 1. FC Magdeburg
+2026-12-20 13:00 | Albacete vs Mallorca
+2026-12-20 13:00 | Colchester vs Fleetwood Town
+2026-12-20 13:30 | Cambuur vs Groningen
+2026-12-20 14:00 | Sunderland vs Crystal Palace
+2026-12-20 14:00 | Venezia vs Monza
+2026-12-20 15:00 | Uta Arad vs Universitatea Cluj
+2026-12-20 15:30 | Nacional vs Moreirense
+2026-12-20 16:30 | Fleury 91 vs Concarneau
+2026-12-20 17:30 | Getafe vs Levante
+2026-12-20 18:15 | KVC Westerlo vs Gent
+2026-12-20 18:30 | FC Schalke 04 vs Borussia Monchengladbach
+2026-12-20 19:45 | Atalanta vs Napoli
+2026-12-20 20:30 | Santa Clara vs Vitoria SC

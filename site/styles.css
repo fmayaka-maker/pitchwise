@@ -200,3 +200,19 @@ button.alt{cursor:pointer}button.alt:hover{border-color:var(--accent);color:var(
 .why ul,.why-list{margin:6px 0 0;padding-left:18px;display:grid;gap:4px;font-size:12.5px;color:var(--soft)}
 .why-list{font-size:13.5px}
 .linkbtn.more{font-size:12px;color:var(--accent);margin-top:6px;text-align:left}
+
+.jp-promo{display:flex;align-items:center;justify-content:space-between;gap:10px;text-decoration:none;color:inherit;border-left:3px solid var(--accent)}
+.jp-promo span{font-size:24px;color:var(--accent)}
+.jp-row{background:var(--card,#fff);border:1px solid var(--line);border-radius:12px;padding:0}
+.jp-row summary{display:flex;align-items:center;gap:10px;padding:10px 12px;cursor:pointer;list-style:none}
+.jp-row summary::-webkit-details-marker{display:none}
+.jp-row.won{border-color:#1a7f37}.jp-row.lost{border-color:#c62828}
+.jp-n{width:24px;height:24px;border-radius:50%;background:var(--line);display:inline-flex;align-items:center;justify-content:center;font-size:12px;flex:none}
+.jp-teams{flex:1;min-width:0;font-size:14px}
+.jp-tip{min-width:38px;text-align:center;font-weight:700;padding:5px 8px;border-radius:8px;background:var(--accent);color:#fff;flex:none}
+.jp-tip.dbl{background:#b26a00}
+.jp-st{font-weight:700;flex:none}.jp-st.won{color:#1a7f37}.jp-st.lost{color:#c62828}.jp-st.live{color:#c62828;font-size:12px}
+.jp-body{padding:0 12px 12px}
+.jp-bar{display:flex;height:22px;border-radius:6px;overflow:hidden;margin:4px 0 8px;font-size:11px}
+.jp-bar span{display:flex;align-items:center;justify-content:center;background:var(--line);min-width:30px;color:inherit}
+.jp-bar span.on{background:var(--accent);color:#fff}
