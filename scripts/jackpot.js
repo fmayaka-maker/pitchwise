@@ -23,11 +23,18 @@ function parseList(text) {
     if (!line) continue;
     const nm = line.match(/^name\s*:\s*(.+)$/i);
     if (nm) { cur = { name: nm[1].trim(), games: [] }; out.push(cur); continue; }
-    const m = line.match(/^(?:(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2}))?\s*\|\s*)?(.+?)\s+(?:vs?\.?|-|–)\s+(.+)$/i);
+    const parts = line.split('|').map((x) => x.trim());
+    let dt = null, teams = parts[0], rest = parts.slice(1);
+    if (/^\d{4}-\d{2}-\d{2}/.test(parts[0])) { dt = parts[0]; teams = parts[1] || ''; rest = parts.slice(2); }
+    const m = teams.match(/^(.+?)\s+(?:vs?\.?|-|–)\s+(.+)$/i);
     if (!m) continue;
     if (!cur) { cur = { name: 'Jackpot', games: [] }; out.push(cur); }
-    const kickoff = m[1] ? new Date(`${m[1]}T${(m[2] || '12:00').padStart(5, '0')}:00+03:00`).toISOString() : null;
-    cur.games.push({ n: cur.games.length + 1, home: m[3].trim(), away: m[4].trim(), kickoff });
+    const dm = dt && dt.match(/^(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2}))?/);
+    const kickoff = dm ? new Date(`${dm[1]}T${(dm[2] || '12:00').padStart(5, '0')}:00+03:00`).toISOString() : null;
+    const pm = (rest[0] || '').match(/^(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)$/);
+    const research = pm ? { p1: +pm[1], px: +pm[2], p2: +pm[3] } : null;
+    const note = (pm ? rest[1] : rest[0]) || null;
+    cur.games.push({ n: cur.games.length + 1, home: m[1].trim(), away: m[2].trim(), kickoff, research, note });
   }
   return out.filter((j) => j.games.length);
 }
@@ -62,21 +69,51 @@ function predictGame(game, pool, models) {
       if (m.cross) why.push('Teams from different leagues: league strength taken into account');
     }
   }
+  // our researched probabilities (odds, form, team news, several models) count for 60%
+  if (game.research) {
+    const r = game.research, rs = r.p1 + r.px + r.p2;
+    if (p1 == null) { p1 = r.p1; px = r.px; p2 = r.p2; source = 'research'; }
+    else {
+      const t = p1 + px + p2;
+      p1 = 0.6 * (r.p1 / rs) * 100 + 0.4 * (p1 / t) * 100; px = 0.6 * (r.px / rs) * 100 + 0.4 * (px / t) * 100; p2 = 0.6 * (r.p2 / rs) * 100 + 0.4 * (p2 / t) * 100;
+      source = 'research+' + source;
+    }
+  }
+  if (game.note) why = [game.note, ...why];
   const base = { n: game.n, home: game.home, away: game.away, kickoff: priced?.kickoff || game.kickoff, league: priced?.league || null, fixtureId: priced?.fixtureId || null };
   // no rating for this game: typical home/draw/away rates, and always covered with a double
   if (p1 == null) return { ...base, p1: 45, px: 27, p2: 28, pick: '1', pickP: 45, double: '1X', doubleP: 72, confidence: 0, noData: true, source: 'none', why: ['We have no reliable data for this game, so the pick follows typical home-win rates (about 45%). It is covered with a double (1X).'] };
   const s = p1 + px + p2;
   const pr = { '1': (p1 / s) * 100, X: (px / s) * 100, '2': (p2 / s) * 100 };
-  const order = Object.entries(pr).sort((a, b) => b[1] - a[1]);
-  const pick = order[0][0];
-  const two = [order[0][0], order[1][0]].sort((a, b) => '1X2'.indexOf(a) - '1X2'.indexOf(b)).join('');
-  return { ...base, p1: +pr['1'].toFixed(1), px: +pr.X.toFixed(1), p2: +pr['2'].toFixed(1), pick, pickP: +order[0][1].toFixed(1), double: two, doubleP: +(order[0][1] + order[1][1]).toFixed(1), confidence: +order[0][1].toFixed(1), source, xg, why };
+  const g = { ...base, p1: +pr['1'].toFixed(1), px: +pr.X.toFixed(1), p2: +pr['2'].toFixed(1), source, xg, why };
+  return setPick(g, Object.entries(pr).sort((a, b) => b[1] - a[1])[0][0]);
+}
+
+const ORD = (s) => [...s].sort((a, b) => '1X2'.indexOf(a) - '1X2'.indexOf(b)).join('');
+function setPick(g, pick) {
+  const pr = { '1': g.p1, X: g.px, '2': g.p2 };
+  // the double covers the pick plus the next most likely result (an X pick pairs with the stronger side)
+  const other = Object.entries(pr).filter(([k]) => k !== pick).sort((a, b) => b[1] - a[1])[0][0];
+  return Object.assign(g, { pick, pickP: +pr[pick].toFixed(1), double: ORD(pick + other), doubleP: +(pr[pick] + pr[other]).toFixed(1), confidence: +pr[pick].toFixed(1) });
+}
+// Pure "most likely result" picks almost never include draws, yet about a quarter of matches end level.
+// So balanced games with a strong draw chance are picked as X, aiming for roughly 20–30% draws.
+const DRAW_SHARE = Number(process.env.JACKPOT_DRAW_SHARE || 0.28);
+function mixDraws(games) {
+  const rated = games.filter((g) => !g.noData);
+  const cands = rated.map((g) => ({ g, gap: Math.max(g.p1, g.p2) - g.px, bal: Math.abs(g.p1 - g.p2) }))
+    .filter((c) => c.g.px >= 27 && c.gap <= 10 && c.bal <= 12)
+    .sort((a, b) => a.gap - b.gap || a.bal - b.bal);
+  const want = Math.max(1, Math.round(rated.length * DRAW_SHARE));
+  const have = rated.filter((g) => g.pick === 'X').length;
+  for (const c of cands.slice(0, Math.max(0, want - have))) { setPick(c.g, 'X'); c.g.why = [`Balanced game (${Math.round(c.g.p1)}–${Math.round(c.g.px)}–${Math.round(c.g.p2)}): picked as a draw to keep a realistic mix`, ...(c.g.why || [])]; }
 }
 
 // pool rows: { fixtureId, league, kickoff, home, away, p1, px, p2, source, why, xg }
 function buildJackpots(text, pool, models) {
   return parseList(text).map((j) => {
     const games = j.games.map((g) => predictGame(g, pool, models));
+    mixDraws(games);
     // the least certain games get a double (games without data are already covered)
     const ranked = games.filter((g) => !g.noData).sort((a, b) => a.confidence - b.confidence);
     const dbl = new Set(ranked.slice(0, DOUBLES).map((g) => g.n));

@@ -1,22 +1,23 @@
 # Pitchwise jackpot list. Edit this file each week on GitHub.
-# One game per line:  date time | Home vs Away   (Kenya time)
-# Start each jackpot with a "name:" line. Lines starting with # are ignored.
+# One game per line:  date time | Home vs Away | home% draw% away% | short note
+# The percentages and note are optional (our researched view; it counts for 60% of the pick).
+# Times are Kenya time. Start each jackpot with a "name:" line. Lines starting with # are ignored.
 
 name: SportPesa Mega Jackpot
-2026-12-19 17:00 | AC Milan vs Como
-2026-12-19 17:30 | Osasuna vs Villarreal
-2026-12-19 17:30 | RB Leipzig vs Borussia Dortmund
-2026-12-19 19:30 | VfL Bochum vs 1. FC Magdeburg
-2026-12-20 13:00 | Albacete vs Mallorca
-2026-12-20 13:00 | Colchester vs Fleetwood Town
-2026-12-20 13:30 | Cambuur vs Groningen
-2026-12-20 14:00 | Sunderland vs Crystal Palace
-2026-12-20 14:00 | Venezia vs Monza
-2026-12-20 15:00 | Uta Arad vs Universitatea Cluj
-2026-12-20 15:30 | Nacional vs Moreirense
-2026-12-20 16:30 | Fleury 91 vs Concarneau
-2026-12-20 17:30 | Getafe vs Levante
-2026-12-20 18:15 | KVC Westerlo vs Gent
-2026-12-20 18:30 | FC Schalke 04 vs Borussia Monchengladbach
-2026-12-20 19:45 | Atalanta vs Napoli
-2026-12-20 20:30 | Santa Clara vs Vitoria SC
+2026-12-19 17:00 | AC Milan vs Como | 45 29 26 | Milan top of Serie A, Como 5th; Milan unbeaten in the last 3 meetings
+2026-12-19 17:30 | Osasuna vs Villarreal | 29 29 42 | Villarreal 4th and won 7 of last 8; Osasuna 9th, lost 0-5 at Real Madrid
+2026-12-19 17:30 | RB Leipzig vs Borussia Dortmund | 38 28 34 | Dortmund lead the table, but Leipzig have won their last 5 at home
+2026-12-19 19:30 | VfL Bochum vs 1. FC Magdeburg | 35 30 35 | Magdeburg unbeaten in 6 and won 4 in a row; Bochum strong at home: very even
+2026-12-20 13:00 | Albacete vs Mallorca | 32 34 34 | Mallorca have scored once in 5 games with three 0-0s; Albacete good at home: low-scoring, draw likely
+2026-12-20 13:00 | Colchester vs Fleetwood Town | 35 31 34 | Colchester in poor form, Fleetwood won 2 of last 2; low-scoring league tie
+2026-12-20 13:30 | Cambuur vs Groningen | 33 28 39 | Bookmakers favour Groningen (about 2.10) despite their poor run
+2026-12-20 14:00 | Sunderland vs Crystal Palace | 41 30 29 | Palace bottom and without Mitchell, Riad and Sarr; Sunderland solid at home
+2026-12-20 14:00 | Venezia vs Monza | 35 32 33 | Models split three ways; bottom-half sides, under 2.5 goals expected
+2026-12-20 15:00 | Uta Arad vs Universitatea Cluj | 28 30 42 | U Cluj 5th and won 4 of last 5; Uta Arad 12th
+2026-12-20 15:30 | Nacional vs Moreirense | 31 31 38 | Nacional lost 4 of last 5; Moreirense won 12 of 19 meetings
+2026-12-20 16:30 | Fleury 91 vs Concarneau | 32 30 38 | French Cup (90-minute result counts); Concarneau beat Fleury 2-0 and 4-0 recently, Fleury in form
+2026-12-20 17:30 | Getafe vs Levante | 37 33 30 | 17th v 18th; Getafe unbeaten in 4 home games v Levante; few goals expected
+2026-12-20 18:15 | KVC Westerlo vs Gent | 30 26 44 | Gent 4th v Westerlo 11th; Westerlo concede 2.1 a game
+2026-12-20 18:30 | FC Schalke 04 vs Borussia Monchengladbach | 41 29 30 | Gladbach bottom with 1 win all season; bookmakers make Schalke favourites
+2026-12-20 19:45 | Atalanta vs Napoli | 35 31 34 | Top-half clash; models split, 1-1 a common forecast
+2026-12-20 20:30 | Santa Clara vs Vitoria SC | 41 29 30 | Santa Clara 4th v Vitoria 14th; Vitoria weak away
