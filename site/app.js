@@ -705,16 +705,17 @@ function jpLive(g) {
   const f = (g.fixtureId && fx.find((x) => x.id === g.fixtureId)) || fx.find((x) => x.jk && x.jk === jpKey(g));
   if (g.status) return { st: g.status, score: g.score };
   if (!f) return { st: new Date(g.kickoff) <= new Date() ? 'started' : 'pending' };
+  const base = { kickoff: f.kickoff, league: f.league };
   if (DONE_ST.includes(f.status) && f.hg != null) {
     const sc = f.ft || [f.hg, f.ag]; // jackpots count the 90-minute result
     const o = sc[0] > sc[1] ? '1' : sc[0] === sc[1] ? 'X' : '2';
-    return { st: o === g.pick ? 'won' : g.useDouble && g.double.includes(o) ? 'won-double' : 'lost', score: sc, result: o };
+    return { ...base, st: o === g.pick ? 'won' : g.useDouble && g.double.includes(o) ? 'won-double' : 'lost', score: sc, result: o };
   }
   if (LIVE_ST.includes(f.status)) {
     const sc = [f.hg ?? 0, f.ag ?? 0], o = sc[0] > sc[1] ? '1' : sc[0] === sc[1] ? 'X' : '2';
-    return { st: 'live', score: sc, minute: f.status === 'HT' ? 'HT' : f.elapsed ? f.elapsed + "'" : 'Live', result: o };
+    return { ...base, st: 'live', score: sc, minute: f.status === 'HT' ? 'HT' : f.elapsed ? f.elapsed + "'" : 'Live', result: o };
   }
-  return { st: 'pending' };
+  return { ...base, st: 'pending' };
 }
 function jpRow(g) {
   const dbl = S.jpMode === 'doubles' && g.useDouble;
@@ -733,7 +734,7 @@ function jpRow(g) {
       h('span', { class: 'jp-n' }, g.n),
       h('div', { class: 'jp-teams' },
         h('div', {}, g.home, lv.score ? h('b', { class: 'jp-score' + (st === 'live' ? ' live' : '') }, ` ${lv.score[0]}–${lv.score[1]} `) : ' vs ', g.away),
-        h('div', { class: 'small' }, (g.kickoff ? fmtDT(g.kickoff) : '') + (g.league ? ' · ' + g.league : ''))),
+        h('div', { class: 'small' }, ((lv.kickoff || g.kickoff) ? fmtDT(lv.kickoff || g.kickoff) : '') + ((lv.league || g.league) ? ' · ' + (lv.league || g.league) : ''))),
       h('span', { class: 'jp-tip' + (dbl ? ' dbl' : '') }, tip), mark),
     h('div', { class: 'jp-body' }, bar,
       g.pick ? h('div', { class: 'small' }, `Our pick ${g.pick} (${pct(g.pickP)})` + (g.useDouble ? ` · double ${g.double} covers ${pct(g.doubleP)}` : '')) : null,
