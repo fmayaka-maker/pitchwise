@@ -42,7 +42,7 @@ const write = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const day = (d) => d.toISOString().slice(0, 10);
 const pct = (s) => Number(String(s || '0').replace('%', '')) || 0;
-const scoreRow = (f, league) => ({ id: f.fixture.id, league, kickoff: f.fixture.date, home: f.teams.home.name, away: f.teams.away.name, status: f.fixture.status.short, elapsed: f.fixture.status.elapsed, hg: f.goals.home, ag: f.goals.away });
+const scoreRow = (f, league) => ({ id: f.fixture.id, league, kickoff: f.fixture.date, home: f.teams.home.name, away: f.teams.away.name, status: f.fixture.status.short, elapsed: f.fixture.status.elapsed, hg: f.goals.home, ag: f.goals.away, ft: f.score?.fulltime?.home != null ? [f.score.fulltime.home, f.score.fulltime.away] : null });
 const DAY_TZ = process.env.DAY_TIMEZONE || 'Africa/Nairobi';
 const dayOf = (iso) => new Intl.DateTimeFormat('en-CA', { timeZone: DAY_TZ }).format(new Date(iso));
 const outcomeOf = (hg, ag) => (hg > ag ? 'home' : hg < ag ? 'away' : 'draw');
@@ -73,11 +73,19 @@ async function api(p, params) {
 async function liveData(state) {
   const now = new Date();
   const upcoming = [], recent = [], all = [];
+  // jackpot games can be in any competition: find their fixtures in the same daily lists (no extra calls)
+  const jpGames = JACKPOT.parseList(JACKPOT.readList(path.join(__dirname, '..', 'jackpot.txt'))).flatMap((j) => j.games);
+  state.jpFix = state.jpFix || {};
   for (let i = -1; i <= DAYS_AHEAD; i++) { // one call per date covers all leagues
     let list = [];
     try { list = await api('/fixtures', { date: day(new Date(now.getTime() + i * 864e5)), timezone: 'UTC' }); }
     catch (e) { if (/Free plans|plan/i.test(e.message) && i !== 0) { console.log('skip date (plan limit):', i); continue; } throw e; }
     for (const f of list) {
+      for (const g of jpGames) {
+        if (g.kickoff && Math.abs(new Date(f.fixture.date) - new Date(g.kickoff)) > 36 * 3600e3) continue;
+        if (MODEL.matchTeam(g.home, [f.teams.home.name]) && MODEL.matchTeam(g.away, [f.teams.away.name]))
+          state.jpFix[JACKPOT.gameKey(g)] = scoreRow(f, f.league.name + (f.league.country && f.league.country !== 'World' ? ' · ' + f.league.country : ''));
+      }
       const league = LEAGUES[f.league.id];
       if (!league) continue;
       const s = f.fixture.status.short;
@@ -526,7 +534,16 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
     const text = JACKPOT.readList(path.join(__dirname, '..', 'jackpot.txt'));
     const pool = (state.jpPool || []).map((p) => ({ ...p, why: null }));
     const jps = JACKPOT.buildJackpots(text, pool, MODELS);
+    // drop links to games no longer in the list
+    const keys = new Set(jps.flatMap((j) => j.games.map((g) => JACKPOT.gameKey(g))));
+    for (const k of Object.keys(state.jpFix || {})) if (!keys.has(k)) delete state.jpFix[k];
     for (const j of jps) for (const g of j.games) {
+      const fx = (state.jpFix || {})[JACKPOT.gameKey(g)];
+      if (fx) {
+        g.fixtureId = g.fixtureId || fx.id; g.league = g.league || fx.league; g.kickoff = fx.kickoff;
+        // jackpots are settled on the 90-minute result (cup games may go to extra time)
+        if (DONE.includes(fx.status) && fx.hg != null) state.jpResults[fx.id] = fx.ft || [fx.hg, fx.ag];
+      }
       const row = pool.find((p) => p.fixtureId && p.fixtureId === g.fixtureId);
       if (row && g.pick) g.why = (state.jpPool.find((p) => p.fixtureId === row.fixtureId).whyBy || {})[g.pick] || g.why;
       const res = g.fixtureId && state.jpResults[g.fixtureId];

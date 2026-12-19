@@ -132,6 +132,8 @@ function buildJackpots(text, pool, models) {
   });
 }
 
+const norm = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const gameKey = (g) => norm(g.home) + '|' + norm(g.away);
 function readList(file) { try { return fs.readFileSync(file, 'utf8'); } catch (e) { return ''; } }
 
-module.exports = { buildJackpots, parseList, readList };
+module.exports = { buildJackpots, parseList, readList, gameKey };

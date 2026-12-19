@@ -216,3 +216,11 @@ button.alt{cursor:pointer}button.alt:hover{border-color:var(--accent);color:var(
 .jp-bar{display:flex;height:22px;border-radius:6px;overflow:hidden;margin:4px 0 8px;font-size:11px}
 .jp-bar span{display:flex;align-items:center;justify-content:center;background:var(--line);min-width:30px;color:inherit}
 .jp-bar span.on{background:var(--accent);color:#fff}
+
+.jp-row.live.up{border-color:#1a7f37;box-shadow:0 0 0 1px #1a7f37 inset}
+.jp-row.live.down{border-color:#c62828;box-shadow:0 0 0 1px #c62828 inset}
+.jp-st.live{display:inline-flex;align-items:center;gap:4px;font-size:12px}
+.jp-st.live.up{color:#1a7f37}.jp-st.live.down{color:#c62828}
+.jp-score.live{color:#c62828}
+.jp-livebar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;padding:8px 10px;border-radius:10px;background:rgba(198,40,40,.08);font-weight:600;font-size:14px}
+.jp-livebar .linkbtn{margin-left:auto;color:var(--accent);font-weight:600}
