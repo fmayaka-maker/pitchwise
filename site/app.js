@@ -247,7 +247,7 @@ function myBetRow(b, st) {
     h('span', { class: 'leg-main' }, h('span', { class: 'teamline' }, `${b.home} v ${b.away}`), h('span', { class: 'small' }, b.league), h('b', { style: 'font-size:14px' }, b.label),
       s === 'live' ? h('span', { class: 'small', style: `color:${st.winningNow ? 'var(--live)' : 'var(--lost)'};font-weight:600` }, st.winningNow ? 'Winning right now' : 'Not winning right now') : null,
       s === 'waiting' ? h('span', { class: 'small' }, 'Kicked off — score coming') : null),
-    h('span', { class: 'leg-side' }, b.odds ? h('span', { class: 'odds' }, odds(b.odds)) : null, right,
+    h('span', { class: 'leg-side' }, resultPill(s, st.minute || '', s === 'live' ? !!st.winningNow : null), b.odds ? h('span', { class: 'odds' }, odds(b.odds)) : null, right,
       h('button', { class: 'linkbtn', 'aria-label': 'Remove bet', onclick: () => { removeBet(b.id); renderMyBets(); } }, 'Remove')));
 }
 
@@ -303,6 +303,13 @@ function whyBox(lines) {
     h('ul', {}, lines.map((t) => h('li', {}, t))));
   return d;
 }
+// PASSED / FAILED / LIVE label for a bet or a jackpot game
+function resultPill(st, extra = '', up = null) {
+  if (st === 'won') return h('span', { class: 'rpill won' }, '✓ PASSED');
+  if (st === 'lost') return h('span', { class: 'rpill lost' }, '✗ FAILED');
+  if (st === 'live') return h('span', { class: 'rpill live' + (up === true ? ' up' : up === false ? ' down' : '') }, h('span', { class: 'dot-live' }), 'LIVE' + (extra ? ' ' + extra : ''));
+  return null;
+}
 function slipLeg(l) {
   const st = legStatus(l);
   const ic = h('span', { class: 'leg-ic ' + st, 'aria-label': LEG_LABEL[st] }); ic.innerHTML = LEG_ICON[st];
@@ -321,7 +328,7 @@ function slipLeg(l) {
       h('button', { class: 'linkbtn more', onclick: () => openMatch(l) }, 'Match details & all markets ›'),
       l.alts && l.alts.length && st === 'pending' ? h('span', { class: 'alts' }, h('span', { class: 'alts-t' }, 'Alternatives:'), l.alts.map((a) => h('button', { class: 'alt', onclick: (e) => { e.stopPropagation(); addBet(l, a); } }, `+ ${a.label} @ ${odds(a.odds)} (${pct(a.probability)})`))) : null,
       l.probability ? h('span', { class: 'leg-chance' }, h('span', { class: 'bar' }, h('i', { style: `width:${l.probability}%` })), h('span', {}, pct(l.probability) + ' chance')) : null),
-    h('span', { class: 'leg-side' }, h('span', { class: 'odds' }, odds(l.odds)), l.bestBook ? h('span', { class: 'book' }, l.bestBook) : null, right));
+    h('span', { class: 'leg-side' }, resultPill(st, l.minute || ''), h('span', { class: 'odds' }, odds(l.odds)), l.bestBook ? h('span', { class: 'book' }, l.bestBook) : null, right));
 }
 
 function stakeBox(s) {
@@ -474,7 +481,7 @@ function booksPanel(p) {
   return h('section', { class: 'panel' }, h('h2', {}, 'Compare bookmakers'),
     h('p', { class: 'small', style: 'margin:4px 0 8px' }, `${p.tip} · return on ${money(c.stake, S.cur)}`),
     rows.map(([name, o], i) => h('div', { class: 'mk-row' + (i === 0 ? ' on' : ''), style: 'grid-template-columns:minmax(0,1fr) 54px 90px' },
-      h('span', { class: 'mk-label' }, name, i === 0 ? h('span', { class: 'tag-free', style: 'color:var(--accent);border-color:var(--accent-line)' }, 'BEST') : null),
+      h('span', { class: 'mk-label' }, name, i === 0 ? h('span', { class: 'tag-free', style: 'color:var(--accent-text);border-color:var(--accent-line)' }, 'BEST') : null),
       h('span', { class: 'mk-odds' }, odds(o)),
       h('span', { class: 'mk-pct' }, money(c.stake * o, S.cur)))));
 }
@@ -485,7 +492,7 @@ function marketsPanel(p) {
     h('p', { class: 'small', style: 'margin:4px 0 8px' }, 'Tap any market to add it to My Bets. Chance from our score model · odds are the best price across major bookmakers where available, otherwise fair odds.'),
     groups.map((g) => h('div', { class: 'mk-group' }, h('div', { class: 'mk-title' }, g),
       p.markets.filter((m) => m.group === g).map((m) => h('div', { class: 'mk-row' + (m.code === p.code ? ' on' : '') },
-        h('button', { class: 'mk-label linkbtn', style: 'text-align:left', onclick: () => addBet(p, m) }, '+ ' + m.label, m.code === p.code ? h('span', { class: 'tag-free', style: 'color:var(--accent);border-color:var(--accent-line)' }, 'PICK') : null),
+        h('button', { class: 'mk-label linkbtn', style: 'text-align:left', onclick: () => addBet(p, m) }, '+ ' + m.label, m.code === p.code ? h('span', { class: 'tag-free', style: 'color:var(--accent-text);border-color:var(--accent-line)' }, 'PICK') : null),
         h('span', { class: 'mk-bar' }, h('i', { style: `width:${m.probability}%` })),
         h('span', { class: 'mk-pct' }, pct(m.probability)),
         h('span', { class: 'mk-odds' }, odds(m.odds), m.bestBook ? h('small', {}, m.bestBook) : null))))));
@@ -502,7 +509,7 @@ function openMatch(p) {
         h('div', { class: 'split' }, h('div', { style: `width:${pr.home}%;background:var(--accent)` }), h('div', { style: `width:${pr.draw}%;background:var(--grey)` }), h('div', { style: `width:${pr.away}%;background:var(--blue)` })),
         h('div', { class: 'three' }, h('div', {}, 'Home', h('b', {}, pct(pr.home))), h('div', { style: 'text-align:center' }, 'Draw', h('b', {}, pct(pr.draw))), h('div', { style: 'text-align:right' }, 'Away', h('b', {}, pct(pr.away))))),
       h('section', { class: 'panel', style: 'border-color:#3B4A16' },
-        h('div', { class: 'small', style: 'color:var(--accent);font-weight:700;letter-spacing:1px' }, 'OUR PICK' + (p.market ? ' · ' + p.market.toUpperCase() : '')),
+        h('div', { class: 'small', style: 'color:var(--accent-text);font-weight:700;letter-spacing:1px' }, 'OUR PICK' + (p.market ? ' · ' + p.market.toUpperCase() : '')),
         h('div', { class: 'row', style: 'margin-top:6px' },
           h('div', {}, h('div', { style: 'font-size:18px;font-weight:600' }, p.tip),
             h('div', { class: 'small' }, `Chance ${pct(p.probability)} · fair odds ${odds(p.fairOdds)}`, p.bookOdds ? ` · bookmaker ${odds(p.bookOdds)}` : '')),
@@ -581,7 +588,7 @@ function renderResults() {
     ? h('div', { class: 'grid' }, d.settled.map((p) => h('div', { class: 'card res' },
         h('div', { class: 'res-badge' + (p.result === 'lost' ? ' lost' : ''), 'aria-label': p.result }, icon(p.result === 'won' ? 'check' : 'cross')),
         h('div', { style: 'flex:1;min-width:0' }, h('div', { class: 'teamline' }, `${p.home} ${p.home_goals}–${p.away_goals} ${p.away}`), h('div', { class: 'small' }, p.tip)),
-        h('div', { style: 'text-align:right' }, h('div', { class: 'score' }, odds(p.odds)), h('div', { class: 'small', style: `color:${p.result === 'won' ? 'var(--accent)' : 'var(--lost)'};font-weight:600` }, p.result === 'won' ? 'Won' : 'Lost')))))
+        h('div', { style: 'text-align:right' }, h('div', { class: 'score' }, odds(p.odds)), h('div', { class: 'small', style: `color:${p.result === 'won' ? 'var(--win-text)' : 'var(--lost)'};font-weight:600` }, p.result === 'won' ? 'Won' : 'Lost')))))
     : h('div', { class: 'panel' }, h('b', {}, 'Our track record starts with the current picks.'), h('div', { class: 'small' }, 'Every published pick is settled automatically after full time and shown here — wins and losses.'));
   mount(h('div', { class: 'stack' },
     h('div', {}, h('div', { class: 'eyebrow' }, 'Fully transparent · every pick logged'), h('h1', {}, 'Results')),
@@ -597,7 +604,7 @@ function renderResults() {
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Hit rate'), h('b', {}, r.hitRate == null ? '—' : r.hitRate + '%')),
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Picks settled'), h('b', {}, r.picks)),
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Won'), h('b', {}, r.won)),
-      h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Profit (1 unit/pick)'), h('b', { style: `color:${r.profitUnits >= 0 ? 'var(--accent)' : 'var(--lost)'}` }, (r.profitUnits > 0 ? '+' : '') + r.profitUnits))),
+      h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Profit (1 unit/pick)'), h('b', { style: `color:${r.profitUnits >= 0 ? 'var(--win-text)' : 'var(--lost)'}` }, (r.profitUnits > 0 ? '+' : '') + r.profitUnits))),
     (d.slips || []).length ? h('h2', {}, 'Past slips') : null,
     (d.slips || []).length ? h('div', { class: 'grid' }, d.slips.map((s) => slipCard(s, true))) : null,
     h('h2', {}, 'Settled picks'), settled,
@@ -723,8 +730,8 @@ function jpRow(g) {
   const lv = jpLive(g);
   let st = lv.st; if (st === 'won-double') st = S.jpMode === 'doubles' ? 'won' : 'lost';
   const onTrack = st === 'live' && lv.result && tip.includes(lv.result);
-  const mark = st === 'won' ? h('span', { class: 'jp-st won', 'aria-label': 'Correct' }, '✓') : st === 'lost' ? h('span', { class: 'jp-st lost', 'aria-label': 'Wrong' }, '✗')
-    : st === 'live' ? h('span', { class: 'jp-st live ' + (onTrack ? 'up' : 'down'), title: onTrack ? 'Pick winning right now' : 'Pick not winning right now' }, h('span', { class: 'dot-live' }), lv.minute || 'Live') : null;
+  const mark = resultPill(st, '', st === 'live' ? onTrack : null);
+  const scoreBox = lv.score ? h('span', { class: 'jp-scorebox' + (st === 'live' ? ' live' : '') }, h('b', {}, `${lv.score[0]}–${lv.score[1]}`), h('small', {}, st === 'live' ? (lv.minute || 'Live') : 'FT')) : null;
   const bar = !g.noData ? h('div', { class: 'jp-bar', 'aria-label': `Chances: home ${pct(g.p1)}, draw ${pct(g.px)}, away ${pct(g.p2)}` },
     h('span', { style: `width:${g.p1}%`, class: tip.includes('1') ? 'on' : '' }, pct(g.p1)),
     h('span', { style: `width:${g.px}%`, class: tip.includes('X') ? 'on' : '' }, pct(g.px)),
@@ -733,9 +740,9 @@ function jpRow(g) {
     h('summary', {},
       h('span', { class: 'jp-n' }, g.n),
       h('div', { class: 'jp-teams' },
-        h('div', {}, g.home, lv.score ? h('b', { class: 'jp-score' + (st === 'live' ? ' live' : '') }, ` ${lv.score[0]}–${lv.score[1]} `) : ' vs ', g.away),
+        h('div', {}, g.home, ' v ', g.away),
         h('div', { class: 'small' }, ((lv.kickoff || g.kickoff) ? fmtDT(lv.kickoff || g.kickoff) : '') + ((lv.league || g.league) ? ' · ' + (lv.league || g.league) : ''))),
-      h('span', { class: 'jp-tip' + (dbl ? ' dbl' : '') }, tip), mark),
+      scoreBox, h('span', { style: 'display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none' }, h('span', { class: 'jp-tip' + (dbl ? ' dbl' : '') }, tip), mark)),
     h('div', { class: 'jp-body' }, bar,
       g.pick ? h('div', { class: 'small' }, `Our pick ${g.pick} (${pct(g.pickP)})` + (g.useDouble ? ` · double ${g.double} covers ${pct(g.doubleP)}` : '')) : null,
       g.why && g.why.length ? h('ul', { class: 'why-list' }, g.why.map((t) => h('li', {}, t))) : null));
@@ -767,7 +774,7 @@ function renderJackpot() {
         S.scores && ['budget', 'limit'].includes(S.scores.live) && j.games.some((g) => { const t = new Date(g.kickoff); return t <= new Date() && new Date() - t < 3 * 3600e3; })
           ? h('div', { class: 'jp-livebar', style: 'background:rgba(178,106,0,.12)' }, `Live updates are paused: today's free data allowance is used up (resets 3:00 am). Final results will still be ticked.`) : null,
         h('div', { class: 'small', style: 'margin-top:8px' },
-          settled ? `${correct} of ${settled} finished games correct so far. ` : '',
+          settled ? h('b', {}, `${correct} passed · ${settled - correct} failed`, ` of ${settled} finished. `) : '',
           `We expect about ${Math.round(j.expectedCorrect)} of ${j.games.length} correct with single picks.` + (n3 ? ` ${n3} game(s) have little data, so we always cover them with a double.` : '')),
         h('button', { class: 'btn ghost', style: 'margin-top:10px', onclick: copy }, 'Copy picks')),
       ...j.games.map(jpRow));
