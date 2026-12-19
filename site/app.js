@@ -53,12 +53,18 @@ function defaultCur() {
   return tz === 'Africa/Nairobi' ? 'KES' : tz.startsWith('Europe/') ? 'EUR' : 'USD';
 }
 function conv(amount, from, to) { const r = (S.fx || FX_DEFAULT).rates; return (amount / r[from]) * r[to]; }
-function money(amount, cur) { const c = CUR[cur]; return c.sym + Number(amount).toLocaleString(undefined, { minimumFractionDigits: c.dp, maximumFractionDigits: c.dp }); }
+function money(amount, cur) {
+  const c = CUR[cur];
+  try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: cur, currencyDisplay: 'symbol', minimumFractionDigits: c.dp, maximumFractionDigits: c.dp }).format(Number(amount) || 0); }
+  catch (e) { return c.sym + Number(amount).toLocaleString(undefined, { minimumFractionDigits: c.dp, maximumFractionDigits: c.dp }); }
+}
 function setCur(c) { S.cur = c; S.stake = null; try { localStorage.setItem('pw_cur', c); } catch (e) {} document.getElementById('curSel').value = c; route(); }
 
 const S = { cur: defaultCur(), fx: null, stake: null, user: null, picks: null, results: null, plans: null, league: 'All', resultsLeague: null, plan: 'month', method: null };
 const LEAGUES = ['All', 'Champions League', 'Premier League', 'LaLiga', 'Serie A', 'Bundesliga', 'Ligue 1'];
 const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
+// short time-zone name for labels, e.g. EAT or GMT+3
+const TZ_ABBR = (() => { try { return new Intl.DateTimeFormat('en', { timeZone: TZ, timeZoneName: 'short' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value || ''; } catch (e) { return ''; } })();
 
 // ---------- helpers ----------
 function h(tag, attrs, ...kids) {
@@ -76,12 +82,12 @@ const ICONS = {
   lock: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
   check: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>',
   cross: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
-  tick: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#C6F432" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>',
-  crown: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#C6F432" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8l4 4 5-7 5 7 4-4-2 11H5z"/></svg>',
+  tick: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>',
+  crown: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#7FA8FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8l4 4 5-7 5 7 4-4-2 11H5z"/></svg>',
 };
 const icon = (name) => { const s = h('span', { style: 'display:inline-flex' }); s.innerHTML = ICONS[name]; return s; };
 const hue = (name) => [...name].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
-const teamColor = (name) => `hsl(${hue(name)} 55% 42%)`;
+const teamColor = (name) => `hsl(${hue(name)} 60% 30%)`;
 const abbr = (name) => name.replace(/^(FC|AS|SSC|AC|RC|CA|SC|1\.|TSG|VfB|OGC|AFC|US|AJ)\s+/i, '').slice(0, 3).toUpperCase();
 const pct = (n) => Math.round(n) + '%';
 const odds = (n) => Number(n).toFixed(2);
@@ -139,13 +145,16 @@ function settleMarket(code, h, a) {
     default: return null;
   }
 }
+// score that counts for bets: the 90-minute result once extra time has started
+const regScore = (f) => (f.ft && ['ET', 'BT', 'P', 'AET', 'PEN'].includes(f.status) ? f.ft : [f.hg, f.ag]);
+const settledNow = (f) => DONE_ST.includes(f.status) || (f.ft && ['ET', 'BT', 'P'].includes(f.status));
 function withLive(slip) {
   if (!slip || !S.scores) return slip;
   const byId = new Map(S.scores.fixtures.map((f) => [f.id, f]));
   const legs = slip.legs.map((l) => {
     const f = byId.get(l.fixtureId);
     if (!f || l.locked || ['won', 'lost', 'void'].includes(l.status)) return l;
-    if (DONE_ST.includes(f.status) && f.hg != null) return { ...l, status: settleMarket(l.code, f.hg, f.ag) || l.status, score: [f.hg, f.ag], minute: null };
+    if (settledNow(f) && f.hg != null) { const [a, b] = regScore(f); return { ...l, status: settleMarket(l.code, a, b) || l.status, score: [a, b], minute: null }; }
     if (LIVE_ST.includes(f.status)) return { ...l, status: 'live', score: [f.hg ?? 0, f.ag ?? 0], minute: f.status === 'HT' ? 'HT' : f.elapsed ? f.elapsed + "'" : 'Live' };
     if (VOID_ST.includes(f.status)) return { ...l, status: 'void' };
     return l;
@@ -182,7 +191,7 @@ function removeBet(id) { saveBets(readBets().filter((b) => b.id !== id)); }
 function betState(b) {
   const f = (S.scores?.fixtures || []).find((x) => x.id === b.fixtureId);
   if (!f) return { status: new Date(b.kickoff) <= new Date() ? 'waiting' : 'pending' };
-  if (DONE_ST.includes(f.status) && f.hg != null) return { status: settleMarket(b.code, f.hg, f.ag) || 'pending', score: [f.hg, f.ag], minute: 'FT' };
+  if (settledNow(f) && f.hg != null) { const [x, y] = regScore(f); return { status: settleMarket(b.code, x, y) || 'pending', score: [x, y], minute: 'FT' }; }
   if (LIVE_ST.includes(f.status)) {
     // show whether the bet is winning right now, if the game ended at this score
     const now = settleMarket(b.code, f.hg ?? 0, f.ag ?? 0);
@@ -240,7 +249,7 @@ function renderMyBets() {
 function myBetRow(b, st) {
   const s = st.status;
   const icls = s === 'waiting' ? 'pending' : s;
-  const ic = h('span', { class: 'leg-ic ' + icls, 'aria-label': s }); ic.innerHTML = LEG_ICON[icls] || LEG_ICON.pending;
+  const ic = h('span', { class: 'leg-ic ' + icls, role: 'img', 'aria-label': LEG_LABEL[icls] || s }); ic.innerHTML = LEG_ICON[icls] || LEG_ICON.pending;
   const right = s === 'live' ? h('span', { class: 'leg-score live' }, `${st.score[0]}–${st.score[1]}`, h('small', {}, ' ' + st.minute))
     : st.score ? h('span', { class: 'leg-score' }, `FT ${st.score[0]}–${st.score[1]}`) : h('span', { class: 'small', style: 'text-align:right' }, s === 'void' ? st.minute : fmtDT(b.kickoff));
   return h('div', { class: 'leg ' + icls },
@@ -270,7 +279,7 @@ function syncChrome() {
   const note = document.getElementById('dataNote');
   if (S.picks) {
     const src = S.picks.source === 'demo' ? 'Demo data saved 8 Dec 2026' : 'Live data';
-    note.textContent = `${src} · updated ${S.picks.updatedAt ? new Date(S.picks.updatedAt).toLocaleString() : '—'} · times in your local time zone (${TZ}). Odds shown are bookmaker odds where available, otherwise fair odds (100 ÷ win chance).`;
+    note.textContent = `${src} · updated ${S.picks.updatedAt ? fmtDT(S.picks.updatedAt) : '—'} · times in your local time zone (${TZ_ABBR || TZ}, 24-hour clock). Odds shown are bookmaker odds where available, otherwise fair odds (100 ÷ win chance).`;
   }
 }
 
@@ -313,18 +322,18 @@ function resultPill(st, extra = '', up = null) {
 }
 function slipLeg(l) {
   const st = legStatus(l);
-  const ic = h('span', { class: 'leg-ic ' + st, 'aria-label': LEG_LABEL[st] }); ic.innerHTML = LEG_ICON[st];
+  const ic = h('span', { class: 'leg-ic ' + st, role: 'img', 'aria-label': LEG_LABEL[st] || st }); ic.innerHTML = LEG_ICON[st];
   const right = st === 'live'
     ? h('span', { class: 'leg-score live' }, l.score ? `${l.score[0]}–${l.score[1]}` : 'Live', l.minute ? h('small', {}, ' ' + l.minute) : null)
     : (st === 'won' || st === 'lost') && l.score ? h('span', { class: 'leg-score' }, `FT ${l.score[0]}–${l.score[1]}`)
-    : h('span', { class: 'small', style: 'text-align:right' }, fmtDT(l.kickoff));
+    : null;
   if (l.locked) {
     return h('a', { class: 'leg locked', href: '#premium' }, h('span', { class: 'leg-ic' }, icon('lock')),
-      h('span', { class: 'leg-main' }, h('span', { class: 'teamline' }, `${l.home} v ${l.away}`), h('span', { class: 'small' }, `${l.league} · tip unlocks with Premium`)),
+      h('span', { class: 'leg-main' }, h('span', { class: 'teamline' }, `${l.home} v ${l.away}`), h('span', { class: 'small' }, `${l.league} · ${fmtDT(l.kickoff)} · tip unlocks with Premium`)),
       h('span', { class: 'leg-side' }, right));
   }
   return h('div', { class: 'leg ' + st }, ic,
-    h('span', { class: 'leg-main' }, h('span', { class: 'teamline' }, `${l.home} v ${l.away}`), h('span', { class: 'small' }, `${l.league} · ${l.market || 'Match result'}`), h('b', { style: 'font-size:14px' }, l.tip),
+    h('span', { class: 'leg-main' }, h('span', { class: 'teamline' }, `${l.home} v ${l.away}`), h('span', { class: 'small' }, `${l.league} · ${fmtDT(l.kickoff)}`), h('span', { class: 'small' }, l.market || 'Match result'), h('b', { style: 'font-size:14px' }, l.tip),
       l.why && l.why.length ? whyBox(l.why) : null,
       h('button', { class: 'linkbtn more', onclick: () => openMatch(l) }, 'Match details & all markets ›'),
       l.alts && l.alts.length && st === 'pending' ? h('span', { class: 'alts' }, h('span', { class: 'alts-t' }, 'Alternatives:'), l.alts.map((a) => h('button', { class: 'alt', onclick: (e) => { e.stopPropagation(); addBet(l, a); } }, `+ ${a.label} @ ${odds(a.odds)} (${pct(a.probability)})`))) : null,
@@ -364,9 +373,9 @@ function slipCard(s, compact) {
     : { banker: 'FREE · BANKER OF THE DAY', double: 'FREE · SAFE DOUBLE', safe: premium ? 'PREMIUM · ODDS 3–4' : 'FREE SLIP', value: 'PREMIUM · BIG ODDS' };
   return h('section', { class: 'slip' + (compact ? ' compact' : '') + (premium ? ' premium' : '') + (s.kind === 'banker' ? ' banker' : ''), 'aria-label': KIND[s.kind] || 'Slip' },
     h('div', { class: 'row' },
-      h('div', {}, h('span', { class: 'badge' + (premium ? ' gold' : '') }, `${KIND[s.kind] || 'SLIP'} · ${n} GAME${n > 1 ? 'S' : ''}`),
+      h('div', {}, h('span', { class: 'badge' + (premium ? ' gold' : '') }, n >= 3 ? (KIND[s.kind] || `SLIP · ${n} GAMES`) : `${KIND[s.kind] || 'SLIP'} · ${n} GAME${n > 1 ? 'S' : ''}`),
         !compact && s.chance ? h('div', { class: 'chance-big' }, h('b', {}, '≈ ' + Math.round(s.chance) + '%'), h('span', { class: 'small' }, n > 1 ? ` chance all ${n} win` : ' chance to win')) : null,
-        compact ? h('div', { class: 'small', style: 'margin-top:6px' }, new Date(s.legs[0].kickoff).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })) : null),
+        compact ? h('div', { class: 'small', style: 'margin-top:6px' }, new Date(s.legs[0].kickoff).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', timeZone: TZ })) : null),
       h('div', { style: 'text-align:right' }, h('div', { class: 'small' }, 'Total odds'), h('div', { class: 'big-odds', style: 'font-size:28px' }, odds(s.totalOdds)))),
     banner,
     h('div', { class: 'legs' }, s.legs.map(slipLeg)),
@@ -387,7 +396,7 @@ function pickCard(p) {
     h('div', { class: 'teamline' }, h('span', { class: 'tdot', style: `background:${teamColor(p.away)}` }), p.away));
   const meta = h('div', { class: 'meta' }, h('span', {}, p.league, p.free && !S.user?.premium ? h('span', { class: 'tag-free' }, 'FREE') : null), h('span', {}, when(p.kickoff)));
   if (p.locked) {
-    return h('a', { class: 'card locked', href: '#premium', 'aria-label': `${p.home} vs ${p.away} — Premium pick` }, meta,
+    return h('a', { class: 'card locked', href: '#premium' }, meta,
       h('div', { class: 'row', style: 'margin-top:10px' }, teams, h('span', { class: 'lockpill' }, icon('lock'), 'Premium')));
   }
   return h('button', { class: 'card', onclick: () => openMatch(p) }, meta,
@@ -397,7 +406,7 @@ function pickCard(p) {
 }
 
 function promoPanel() {
-  if (S.user?.premium) return h('div', { class: 'premium-ok' }, icon('crown'), h('div', {}, h('b', {}, 'Premium active'), h('div', { class: 'small' }, 'Until ' + new Date(S.user.premiumUntil).toLocaleDateString())));
+  if (S.user?.premium) return h('div', { class: 'premium-ok' }, icon('crown'), h('div', {}, h('b', {}, 'Premium active'), h('div', { class: 'small' }, 'Until ' + new Date(S.user.premiumUntil).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }))));
   return h('div', { class: 'panel stack', style: 'gap:12px' },
     h('span', { class: 'badge', style: 'align-self:flex-start' }, 'PREMIUM'),
     h('h2', {}, 'Unlock every pick, every day'),
@@ -443,7 +452,7 @@ function scoreRow(f) {
 function freshness() {
   const d = S.scores;
   if (!d || !d.updatedAt) return null;
-  const t = new Date(d.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const t = fmtTime(d.updatedAt) + ' ' + TZ_ABBR;
   const mins = Math.round((Date.now() - new Date(d.updatedAt)) / 60e3);
   if (['budget', 'limit'].includes(d.live)) return h('div', { class: 'fresh paused' }, `Live updates paused — today's free data allowance is used up. Scores shown are as of ${t}; they resume after 3:00 am and finished games are then ticked.`);
   return h('div', { class: 'fresh' }, `Scores as of ${t}` + (mins > 1 ? ` (${mins} min ago)` : '') + (d.nextInMin != null ? ` · next update in about ${Math.max(1, d.nextInMin)} min` : ''));
@@ -519,7 +528,7 @@ function openMatch(p) {
       h('section', { class: 'panel' }, h('h2', { id: 'sheetTitle' }, 'Win probability'),
         h('div', { class: 'split' }, h('div', { style: `width:${pr.home}%;background:var(--accent)` }), h('div', { style: `width:${pr.draw}%;background:var(--grey)` }), h('div', { style: `width:${pr.away}%;background:var(--blue)` })),
         h('div', { class: 'three' }, h('div', {}, 'Home', h('b', {}, pct(pr.home))), h('div', { style: 'text-align:center' }, 'Draw', h('b', {}, pct(pr.draw))), h('div', { style: 'text-align:right' }, 'Away', h('b', {}, pct(pr.away))))),
-      h('section', { class: 'panel', style: 'border-color:#3B4A16' },
+      h('section', { class: 'panel', style: 'border-color:var(--accent-line)' },
         h('div', { class: 'small', style: 'color:var(--accent-text);font-weight:700;letter-spacing:1px' }, 'OUR PICK' + (p.market ? ' · ' + p.market.toUpperCase() : '')),
         h('div', { class: 'row', style: 'margin-top:6px' },
           h('div', {}, h('div', { style: 'font-size:18px;font-weight:600' }, p.tip),
@@ -530,7 +539,7 @@ function openMatch(p) {
       p.why && p.why.length ? h('section', { class: 'panel' }, h('h2', {}, 'Our analysis'), h('ul', { class: 'why-list' }, p.why.map((t) => h('li', {}, t)))) : null,
       p.alts && p.alts.length ? h('section', { class: 'panel' }, h('h2', {}, 'Alternative bets'),
         p.alts.map((a) => h('div', { class: 'mk-row', style: 'grid-template-columns:96px minmax(0,1fr) 42px 44px' },
-          h('span', { class: 'small', style: 'font-weight:700;color:var(--accent)' }, a.kind), h('button', { class: 'mk-label linkbtn', style: 'text-align:left', onclick: () => addBet(p, a) }, '+ ' + a.label), h('span', { class: 'mk-pct' }, pct(a.probability)), h('span', { class: 'mk-odds' }, odds(a.odds))))) : null,
+          h('span', { class: 'small', style: 'font-weight:700;color:var(--accent-text)' }, a.kind), h('button', { class: 'mk-label linkbtn', style: 'text-align:left', onclick: () => addBet(p, a) }, '+ ' + a.label), h('span', { class: 'mk-pct' }, pct(a.probability)), h('span', { class: 'mk-odds' }, odds(a.odds))))) : null,
       p.books ? booksPanel(p) : null,
       p.markets ? marketsPanel(p) : null,
       p.doubleChance ? h('section', { class: 'panel row' },
@@ -575,7 +584,7 @@ function calendar(days) {
   for (let d = 1; d <= count; d++) {
     const key = `${yy}-${String(mm).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
     const st = dayStatus(days[key]);
-    cells.push(h('button', { class: `cal-c ${st || 'none'}${key === sel ? ' sel' : ''}${key === today ? ' today' : ''}`, 'aria-label': `${key}: ${st || 'no slip'}`, 'aria-pressed': String(key === sel), disabled: !days[key],
+    cells.push(h('button', { class: `cal-c ${st || 'none'}${key === sel ? ' sel' : ''}${key === today ? ' today' : ''}`, 'aria-label': `${d}${st === 'won' ? ' ✓' : st === 'lost' ? ' ✗' : ''} — ${new Date(key + 'T12:00:00Z').toLocaleDateString([], { day: 'numeric', month: 'long', timeZone: 'UTC' })}: ${({ won: 'all free picks won', lost: 'lost', mixed: 'some won', live: 'in play', pending: 'upcoming' })[st] || 'no slip'}`, 'aria-pressed': String(key === sel), disabled: !days[key],
       onclick: () => { S.calDay = key; renderResults(); } }, h('span', { class: 'cal-n' }, String(d)), h('span', { class: 'cal-i' }, st === 'won' ? '✓' : st === 'lost' ? '✗' : st === 'mixed' ? '◐' : st === 'live' ? '●' : st === 'pending' ? '○' : '')));
   }
   const shift = (n) => { const dt = new Date(Date.UTC(yy, mm - 1 + n, 1)); S.calMonth = dt.toISOString().slice(0, 7); renderResults(); };
@@ -638,7 +647,7 @@ function renderPremium() {
   if (!ready) payBtn.disabled = true;
   payBtn.addEventListener('click', () => pay({ email: email.value, err, btn: payBtn }));
   const head = S.user?.premium
-    ? [h('h1', {}, 'You are Premium'), h('div', { class: 'premium-ok' }, icon('crown'), h('div', {}, h('b', {}, 'All picks and the big-odds slip unlocked'), h('div', { class: 'small' }, `${S.user.email} · active until ${new Date(S.user.premiumUntil).toLocaleDateString()}`))),
+    ? [h('h1', {}, 'You are Premium'), h('div', { class: 'premium-ok' }, icon('crown'), h('div', {}, h('b', {}, 'All picks and the big-odds slip unlocked'), h('div', { class: 'small' }, `${S.user.email} · active until ${new Date(S.user.premiumUntil).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}`))),
        h('a', { class: 'btn', href: '#picks', style: 'display:flex;align-items:center;justify-content:center' }, "See today's picks"), h('p', { class: 'small', style: 'margin:0' }, 'Paying again adds time on top of your current plan.')]
     : [h('div', {}, h('span', { class: 'badge' }, 'PITCHWISE PREMIUM'), h('h1', { style: 'margin-top:12px' }, 'Every pick, every league, every day.')),
        h('ul', { class: 'benefits' }, ['The big-odds slip (total odds about 5)', 'Every prediction across 24 markets', 'Best odds across major bookmakers', 'Results ticked live, no ads'].map((t) => h('li', {}, icon('tick'), t)))];
@@ -774,7 +783,7 @@ function renderJackpot() {
     const settled = j.games.filter((g) => ['won', 'lost'].includes(jpLive(g).st)).length;
     const liveNow = j.games.filter((g) => jpLive(g).st === 'live');
     const liveUp = liveNow.filter((g) => jpTip(g).includes(jpLive(g).result)).length;
-    const upd = S.scores?.updatedAt ? new Date(S.scores.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null;
+    const upd = S.scores?.updatedAt ? fmtTime(S.scores.updatedAt) : null;
     const label = S.jpMode === 'b' ? 'Set B' : S.jpMode === 'doubles' ? 'Set A with doubles' : 'Set A';
     const copy = () => { const t = `${j.name} (Pitchwise ${label})\n` + j.games.map((g, i) => `${g.n}. ${g.home} v ${g.away}: ${tips[i]}`).join('\n'); navigator.clipboard?.writeText(t).then(() => toast('Picks copied'), () => toast('Could not copy')); };
     return h('section', { class: 'stack', style: 'gap:10px' },

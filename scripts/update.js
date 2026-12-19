@@ -91,7 +91,8 @@ async function liveData(state) {
       const s = f.fixture.status.short;
       all.push(scoreRow(f, league));
       if (['NS', 'TBD'].includes(s) && new Date(f.fixture.date) > now) upcoming.push({ id: f.fixture.id, league, kickoff: f.fixture.date, home: f.teams.home.name, away: f.teams.away.name });
-      if (DONE.includes(s)) recent.push({ id: f.fixture.id, league, date: f.fixture.date.slice(0, 10), home: f.teams.home.name, away: f.teams.away.name, hg: f.goals.home, ag: f.goals.away });
+      const ft = f.score?.fulltime, reg = ['AET', 'PEN'].includes(s) && ft?.home != null;
+      if (DONE.includes(s)) recent.push({ id: f.fixture.id, league, date: f.fixture.date.slice(0, 10), home: f.teams.home.name, away: f.teams.away.name, hg: reg ? ft.home : f.goals.home, ag: reg ? ft.away : f.goals.away });
     }
   }
   const cache = state.cache || {};
@@ -365,8 +366,11 @@ function slipStatus(slip) {
 function applyToLeg(leg, f) {
   const s = f.fixture.status.short;
   const before = JSON.stringify([leg.status, leg.score, leg.minute]);
-  const hg = f.goals.home, ag = f.goals.away;
-  if (DONE.includes(s) && hg != null) { leg.status = settle(leg.code, leg.home, leg.away, hg, ag); leg.score = [hg, ag]; leg.minute = null; }
+  // bets are settled on the 90-minute result (international bookmaker rule): ignore extra time and penalties
+  const ft = f.score?.fulltime;
+  const reg = ft && ft.home != null && ['AET', 'PEN', 'ET', 'BT', 'P'].includes(s);
+  const hg = reg ? ft.home : f.goals.home, ag = reg ? ft.away : f.goals.away;
+  if ((DONE.includes(s) || (reg && ['ET', 'BT', 'P'].includes(s))) && hg != null) { leg.status = settle(leg.code, leg.home, leg.away, hg, ag); leg.score = [hg, ag]; leg.minute = null; }
   else if (LIVE.includes(s)) { leg.status = 'live'; leg.score = [hg ?? 0, ag ?? 0]; leg.minute = s === 'HT' ? 'HT' : (f.fixture.status.elapsed ? f.fixture.status.elapsed + "'" : 'Live'); }
   else if (VOID.includes(s)) { leg.status = 'void'; leg.minute = null; }
   return JSON.stringify([leg.status, leg.score, leg.minute]) !== before;
