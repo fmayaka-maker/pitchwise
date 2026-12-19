@@ -237,3 +237,4 @@ button.alt{cursor:pointer}button.alt:hover{border-color:var(--accent);color:var(
 .jp-scorebox b{font:700 20px var(--display);line-height:1}
 .jp-scorebox small{font-size:11px;color:var(--muted);margin-top:2px}
 .jp-scorebox.live b{color:var(--live)}
+.jp-tip.alt{background:#7C3AED;box-shadow:0 0 0 2px #C4B5FD inset}

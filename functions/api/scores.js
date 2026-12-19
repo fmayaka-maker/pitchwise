@@ -53,17 +53,18 @@ export async function onRequestGet({ env, waitUntil, request }) {
   let data = cached ? JSON.parse(cached.value) : null;
   const age = cached ? now - cached.at : Infinity;
   // during matches: LIVE_TTL_MIN (15 on the free API plan; set 1–2 on a paid plan for near-live scores)
-  const ttl = data && isBusy(data.fixtures, now) ? Number(env.LIVE_TTL_MIN || 15) * 60e3 : 60 * 60e3;
-  const budget = Number(env.LIVE_DAILY_BUDGET || 40);
+  const ttl = data && isBusy(data.fixtures, now) ? Number(env.LIVE_TTL_MIN || 15) * 60e3 : 90 * 60e3;
+  const budget = Number(env.LIVE_DAILY_BUDGET || 50);
+  const apiDay = new Date(now).toISOString().slice(0, 10); // API-Football's allowance resets at 00:00 UTC
 
   let live = 'ok';
   if (env.API_FOOTBALL_KEY && age > ttl) {
     live = 'stale';
-    const used = await env.DB.prepare('SELECT used FROM api_budget WHERE day = ?').bind(day).first().catch(() => null);
+    const used = await env.DB.prepare('SELECT used FROM api_budget WHERE day = ?').bind('utc:' + apiDay).first().catch(() => null);
     if (used && used.used >= budget) live = 'budget';
     if (!used || used.used < budget) {
       try {
-        await env.DB.prepare('INSERT INTO api_budget (day, used) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET used = used + 1').bind(day).run();
+        await env.DB.prepare('INSERT INTO api_budget (day, used) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET used = used + 1').bind('utc:' + apiDay).run();
         const jpg = await jackpotGames(env, request);
         const r = await fetch(`https://v3.football.api-sports.io/fixtures?date=${day}&timezone=UTC`, { headers: { 'x-apisports-key': env.API_FOOTBALL_KEY } });
         const j = await r.json();

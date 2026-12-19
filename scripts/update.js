@@ -49,7 +49,7 @@ const outcomeOf = (hg, ag) => (hg > ag ? 'home' : hg < ag ? 'away' : 'draw');
 
 let calls = 0;
 // API-Football free plan: 100 calls a day, dates from yesterday to tomorrow, no 'ids' lookups.
-const DAILY_BUDGET = Number(process.env.API_DAILY_BUDGET || 60); // the rest is kept for the site's live scores
+const DAILY_BUDGET = Number(process.env.API_DAILY_BUDGET || 45); // the rest is kept for the site's live scores
 let budget = { day: '', used: 0 };
 const spare = () => DAILY_BUDGET - budget.used;
 async function api(p, params) {
@@ -549,10 +549,10 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
       const res = g.fixtureId && state.jpResults[g.fixtureId];
       if (res) {
         const [hg, ag] = res, o = hg > ag ? '1' : hg === ag ? 'X' : '2';
-        Object.assign(g, { score: res, result: o, status: g.pick ? (o === g.pick ? 'won' : g.useDouble && g.double.includes(o) ? 'won-double' : 'lost') : 'done' });
+        Object.assign(g, { score: res, result: o, status: o === g.pick ? 'won' : 'lost' });
       }
     }
-    const sig = JSON.stringify(jps.map((j) => [j.id, j.games.map((g) => [g.pick, g.p1, g.status])]));
+    const sig = JSON.stringify(jps.map((j) => [j.id, j.games.map((g) => [g.pick, g.pickB, g.p1, g.px, g.status, g.kickoff, g.fixtureId, g.note])]));
     if (sig !== state.jpSig || !fs.existsSync(path.join(OUT, 'jackpot.json'))) {
       state.jpSig = sig; publish = true;
       write(path.join(OUT, 'jackpot.json'), { updatedAt: new Date().toISOString(), jackpots: jps });

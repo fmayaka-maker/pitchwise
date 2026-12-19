@@ -707,16 +707,19 @@ function openAccount() {
 // ---------- Jackpot predictions (SportPesa Mega / Midweek Jackpot) ----------
 async function loadJackpot() { S.jackpot = await api('/api/jackpot').catch(() => ({ jackpots: [] })); }
 const jpKey = (g) => [g.home, g.away].map((t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()).join('|');
+// the result chosen for this game in the current way of playing
+const jpTip = (g) => (S.jpMode === 'b' ? g.pickB || g.pick : S.jpMode === 'doubles' && g.useDouble ? g.double : g.pick);
 function jpLive(g) {
+  const tip = jpTip(g);
   const fx = S.scores?.fixtures || [];
   const f = (g.fixtureId && fx.find((x) => x.id === g.fixtureId)) || fx.find((x) => x.jk && x.jk === jpKey(g));
-  if (g.status) return { st: g.status, score: g.score };
+  if (g.result) return { st: tip.includes(g.result) ? 'won' : 'lost', score: g.score, result: g.result };
   if (!f) return { st: new Date(g.kickoff) <= new Date() ? 'started' : 'pending' };
   const base = { kickoff: f.kickoff, league: f.league };
   if (DONE_ST.includes(f.status) && f.hg != null) {
     const sc = f.ft || [f.hg, f.ag]; // jackpots count the 90-minute result
     const o = sc[0] > sc[1] ? '1' : sc[0] === sc[1] ? 'X' : '2';
-    return { ...base, st: o === g.pick ? 'won' : g.useDouble && g.double.includes(o) ? 'won-double' : 'lost', score: sc, result: o };
+    return { ...base, st: tip.includes(o) ? 'won' : 'lost', score: sc, result: o };
   }
   if (LIVE_ST.includes(f.status)) {
     const sc = [f.hg ?? 0, f.ag ?? 0], o = sc[0] > sc[1] ? '1' : sc[0] === sc[1] ? 'X' : '2';
@@ -726,9 +729,10 @@ function jpLive(g) {
 }
 function jpRow(g) {
   const dbl = S.jpMode === 'doubles' && g.useDouble;
-  const tip = dbl ? g.double : g.pick;
+  const tip = jpTip(g);
   const lv = jpLive(g);
-  let st = lv.st; if (st === 'won-double') st = S.jpMode === 'doubles' ? 'won' : 'lost';
+  const st = lv.st;
+  const changedB = S.jpMode === 'b' && g.switchedB;
   const onTrack = st === 'live' && lv.result && tip.includes(lv.result);
   const mark = resultPill(st, '', st === 'live' ? onTrack : null);
   const scoreBox = lv.score ? h('span', { class: 'jp-scorebox' + (st === 'live' ? ' live' : '') }, h('b', {}, `${lv.score[0]}–${lv.score[1]}`), h('small', {}, st === 'live' ? (lv.minute || 'Live') : 'FT')) : null;
@@ -742,9 +746,9 @@ function jpRow(g) {
       h('div', { class: 'jp-teams' },
         h('div', {}, g.home, ' v ', g.away),
         h('div', { class: 'small' }, ((lv.kickoff || g.kickoff) ? fmtDT(lv.kickoff || g.kickoff) : '') + ((lv.league || g.league) ? ' · ' + (lv.league || g.league) : ''))),
-      scoreBox, h('span', { style: 'display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none' }, h('span', { class: 'jp-tip' + (dbl ? ' dbl' : '') }, tip), mark)),
+      scoreBox, h('span', { style: 'display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none' }, h('span', { class: 'jp-tip' + (dbl ? ' dbl' : changedB ? ' alt' : '') }, tip), mark)),
     h('div', { class: 'jp-body' }, bar,
-      g.pick ? h('div', { class: 'small' }, `Our pick ${g.pick} (${pct(g.pickP)})` + (g.useDouble ? ` · double ${g.double} covers ${pct(g.doubleP)}` : '')) : null,
+      g.pick ? h('div', { class: 'small' }, `Set A: ${g.pick} (${pct(g.pickP)})` + (g.pickB ? ` · Set B: ${g.pickB} (${pct(g.pickBP)})` : '') + (g.useDouble ? ` · double ${g.double} covers ${pct(g.doubleP)}` : '')) : null,
       g.why && g.why.length ? h('ul', { class: 'why-list' }, g.why.map((t) => h('li', {}, t))) : null));
 }
 function renderJackpot() {
@@ -753,21 +757,23 @@ function renderJackpot() {
   S.jpMode = S.jpMode || 'single';
   if (!d.jackpots || !d.jackpots.length) return mount(h('div', { class: 'stack' }, h('h1', {}, 'Jackpot predictions'), h('div', { class: 'panel' }, 'This week\'s jackpot games will appear here soon.')));
   const parts = d.jackpots.map((j) => {
-    const tips = j.games.map((g) => (S.jpMode === 'doubles' && g.useDouble ? g.double : g.pick));
+    const tips = j.games.map(jpTip);
     const nD = j.games.filter((g) => g.useDouble).length, n3 = j.games.filter((g) => g.noData).length;
-    const correct = j.games.filter((g) => { const s = jpLive(g).st; return s === 'won' || (s === 'won-double' && S.jpMode === 'doubles'); }).length;
-    const settled = j.games.filter((g) => ['won', 'lost', 'won-double'].includes(jpLive(g).st)).length;
+    const correct = j.games.filter((g) => jpLive(g).st === 'won').length;
+    const settled = j.games.filter((g) => ['won', 'lost'].includes(jpLive(g).st)).length;
     const liveNow = j.games.filter((g) => jpLive(g).st === 'live');
-    const liveUp = liveNow.filter((g) => { const lv = jpLive(g); const t = S.jpMode === 'doubles' && g.useDouble ? g.double : g.pick; return t.includes(lv.result); }).length;
+    const liveUp = liveNow.filter((g) => jpTip(g).includes(jpLive(g).result)).length;
     const upd = S.scores?.updatedAt ? new Date(S.scores.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null;
-    const copy = () => { const t = j.games.map((g, i) => `${g.n}. ${g.home} v ${g.away}: ${tips[i]}`).join('\n'); navigator.clipboard?.writeText(t).then(() => toast('Picks copied'), () => toast('Could not copy')); };
+    const label = S.jpMode === 'b' ? 'Set B' : S.jpMode === 'doubles' ? 'Set A with doubles' : 'Set A';
+    const copy = () => { const t = `${j.name} (Pitchwise ${label})\n` + j.games.map((g, i) => `${g.n}. ${g.home} v ${g.away}: ${tips[i]}`).join('\n'); navigator.clipboard?.writeText(t).then(() => toast('Picks copied'), () => toast('Could not copy')); };
     return h('section', { class: 'stack', style: 'gap:10px' },
       h('div', { class: 'panel' },
         h('div', { class: 'eyebrow' }, 'FREE · ' + j.games.length + ' GAMES'),
         h('h2', { style: 'margin:4px 0' }, j.name),
         h('div', { class: 'small' }, j.firstKickoff ? 'Closes at first kick-off: ' + fmtDT(j.firstKickoff) : ''),
         h('div', { class: 'chips', role: 'tablist', style: 'margin-top:10px' },
-          h('button', { class: 'chip', role: 'tab', 'aria-selected': String(S.jpMode === 'single'), onclick: () => { S.jpMode = 'single'; renderJackpot(); } }, 'Single picks'),
+          h('button', { class: 'chip', role: 'tab', 'aria-selected': String(S.jpMode === 'single'), onclick: () => { S.jpMode = 'single'; renderJackpot(); } }, 'Set A'),
+          j.games.some((g) => g.pickB) ? h('button', { class: 'chip', role: 'tab', 'aria-selected': String(S.jpMode === 'b'), onclick: () => { S.jpMode = 'b'; renderJackpot(); } }, 'Set B') : null,
           h('button', { class: 'chip', role: 'tab', 'aria-selected': String(S.jpMode === 'doubles'), onclick: () => { S.jpMode = 'doubles'; renderJackpot(); } }, `${nD} doubles · ${j.lines.toLocaleString()} lines`)),
         liveNow.length ? h('div', { class: 'jp-livebar' }, h('span', { class: 'dot-live' }), `${liveNow.length} game${liveNow.length > 1 ? 's' : ''} live · ${liveUp} pick${liveUp === 1 ? '' : 's'} winning right now`, upd ? h('span', { class: 'small' }, ` · scores ${upd}`) : null,
           h('button', { class: 'linkbtn', onclick: async (e) => { e.target.disabled = true; await loadScores(); renderJackpot(); toast('Scores updated'); } }, 'Refresh')) : null,
@@ -775,8 +781,8 @@ function renderJackpot() {
           ? h('div', { class: 'jp-livebar', style: 'background:rgba(178,106,0,.12)' }, `Live updates are paused: today's free data allowance is used up (resets 3:00 am). Final results will still be ticked.`) : null,
         h('div', { class: 'small', style: 'margin-top:8px' },
           settled ? h('b', {}, `${correct} passed · ${settled - correct} failed`, ` of ${settled} finished. `) : '',
-          `We expect about ${Math.round(j.expectedCorrect)} of ${j.games.length} correct with single picks.` + (n3 ? ` ${n3} game(s) have little data, so we always cover them with a double.` : '')),
-        h('button', { class: 'btn ghost', style: 'margin-top:10px', onclick: copy }, 'Copy picks')),
+          (S.jpMode === 'b' ? `Set B is a second ticket: it keeps Set A's strongest picks and switches the ${j.switchedB} closest games (purple) to their next most likely result, so playing both covers two results on those games. Expect about ${Math.round(j.expectedCorrectB)} of ${j.games.length} correct.` : `We expect about ${Math.round(j.expectedCorrect)} of ${j.games.length} correct with Set A.`) + (n3 ? ` ${n3} game(s) have little data, so we always cover them with a double.` : '')),
+        h('button', { class: 'btn ghost', style: 'margin-top:10px', onclick: copy }, 'Copy ' + label + ' picks')),
       ...j.games.map(jpRow));
   });
   mount(h('div', { class: 'layout' }, h('div', { class: 'stack' },

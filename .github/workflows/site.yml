@@ -48,10 +48,10 @@ jobs:
       - name: Refresh fixtures, predictions and live slip results
         id: update
         env:
-          FORCE_FULL: ${{ github.event_name != 'schedule' && inputs.auto != 'true' }}
+          FORCE_FULL: ${{ github.event_name == 'workflow_dispatch' && inputs.auto != 'true' }}
           API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
           ODDS_ENABLED: ${{ vars.ODDS_ENABLED }}
-          API_DAILY_BUDGET: ${{ vars.API_DAILY_BUDGET || '60' }}
+          API_DAILY_BUDGET: ${{ vars.API_DAILY_BUDGET || '45' }}
           REQUEST_DELAY_MS: ${{ vars.REQUEST_DELAY_MS || '6500' }}
         run: node scripts/update.js
 
@@ -76,7 +76,7 @@ jobs:
           GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
           PROJECT: ${{ vars.CLOUDFLARE_PAGES || 'pitchwise' }}
           LIVE_TTL_MIN: ${{ vars.LIVE_TTL_MIN || '15' }}
-          LIVE_DAILY_BUDGET: ${{ vars.LIVE_DAILY_BUDGET || '40' }}
+          LIVE_DAILY_BUDGET: ${{ vars.LIVE_DAILY_BUDGET || '50' }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::notice::Cloudflare secrets not set yet - skipping the Cloudflare site."; exit 0

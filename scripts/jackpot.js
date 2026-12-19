@@ -109,11 +109,35 @@ function mixDraws(games) {
   for (const c of cands.slice(0, Math.max(0, want - have))) { setPick(c.g, 'X'); c.g.why = [`Balanced game (${Math.round(c.g.p1)}–${Math.round(c.g.px)}–${Math.round(c.g.p2)}): picked as a draw to keep a realistic mix`, ...(c.g.why || [])]; }
 }
 
+// Set B: a second ticket for players who place two. It keeps Set A's strongest picks and switches the
+// closest calls (about a third of the games) to their next most likely result, so one of the two tickets
+// is right on each of those games whenever it ends in either of its two likeliest results.
+const SET_B_SHARE = Number(process.env.JACKPOT_SET_B_SHARE || 0.35);
+function buildSetB(games) {
+  const pr = (g) => ({ '1': g.p1, X: g.px, '2': g.p2 });
+  for (const g of games) {
+    const p = pr(g);
+    g.altPick = Object.entries(p).filter(([k]) => k !== g.pick).sort((a, b) => b[1] - a[1])[0][0];
+    g.altP = +p[g.altPick].toFixed(1);
+    g.pickB = g.pick; g.pickBP = g.pickP;
+  }
+  const n = Math.max(1, Math.round(games.length * SET_B_SHARE));
+  const gap = (g) => g.pickP - g.altP;
+  // keep Set B mixed too: about half the switches turn close home/away picks into draws,
+  // the other half turn Set A's draws into the stronger side
+  const toDraw = games.filter((g) => g.pick !== 'X' && g.altPick === 'X').sort((a, b) => gap(a) - gap(b));
+  const fromDraw = games.filter((g) => g.pick === 'X').sort((a, b) => gap(a) - gap(b));
+  const chosen = [...toDraw.slice(0, Math.ceil(n / 2)), ...fromDraw.slice(0, Math.floor(n / 2))];
+  for (const g of games.slice().sort((a, b) => gap(a) - gap(b))) if (chosen.length < n && !chosen.includes(g)) chosen.push(g);
+  for (const g of chosen) { g.pickB = g.altPick; g.pickBP = g.altP; g.switchedB = true; }
+}
+
 // pool rows: { fixtureId, league, kickoff, home, away, p1, px, p2, source, why, xg }
 function buildJackpots(text, pool, models) {
   return parseList(text).map((j) => {
     const games = j.games.map((g) => predictGame(g, pool, models));
     mixDraws(games);
+    buildSetB(games);
     // the least certain games get a double (games without data are already covered)
     const ranked = games.filter((g) => !g.noData).sort((a, b) => a.confidence - b.confidence);
     const dbl = new Set(ranked.slice(0, DOUBLES).map((g) => g.n));
@@ -122,7 +146,9 @@ function buildJackpots(text, pool, models) {
     const chanceSingle = games.reduce((c, g) => c * (g.pickP / 100), 1);
     const chanceDoubles = games.reduce((c, g) => c * ((g.useDouble ? g.doubleP : g.pickP) / 100), 1);
     const avg = ranked.length ? ranked.reduce((s, g) => s + g.confidence, 0) / ranked.length : 0;
+    const expB = games.reduce((s, g) => s + g.pickBP / 100, 0);
     return {
+      expectedCorrectB: +expB.toFixed(1), switchedB: games.filter((g) => g.switchedB).length,
       id: (j.name + '-' + (games.find((g) => g.kickoff)?.kickoff || '').slice(0, 10)).toLowerCase().replace(/[^a-z0-9-]+/g, '-'),
       name: j.name, games, lines,
       expectedCorrect: +(games.reduce((s, g) => s + g.pickP / 100, 0)).toFixed(1),
