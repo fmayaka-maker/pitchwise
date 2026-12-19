@@ -17,16 +17,30 @@ function isBusy(fixtures, now) {
   return fixtures.some((f) => LIVE.includes(f.status) || (f.status === 'NS' && new Date(f.kickoff) - now < 15 * 60e3 && now - new Date(f.kickoff) < 3 * 3600e3));
 }
 
-// fixture ids of this week's jackpot games (published by the robot in /data/jackpot.json)
-async function jackpotIds(env, request) {
+// This week's jackpot games (published by the robot in /data/jackpot.json). They are found in the
+// day's fixture list by id when the robot has linked them, otherwise by team names and kick-off.
+const norm = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const STOP = new Set(['fc', 'cf', 'sc', 'ac', 'afc', 'kvc', 'vfl', 'vfb', 'ssc', 'cd', 'ud', 'rc', 'sv', 'us', 'as', 'ss', 'bc', 'sk', 'fk', 'club', 'de', 'the', '1', '04', '05', '91', '1907']);
+const ALIAS = { 'vitoria sc': 'guimaraes', 'vitoria guimaraes': 'guimaraes', 'monchengladbach': 'gladbach', 'm gladbach': 'gladbach' };
+const toks = (t) => { let n = norm(t); for (const [a, b] of Object.entries(ALIAS)) n = n.replace(a, b); return n.split(' ').filter((w) => w && !STOP.has(w)); };
+function sameTeam(a, b) {
+  const x = toks(a), y = toks(b);
+  if (!x.length || !y.length) return false;
+  const [s, l] = x.length <= y.length ? [x, y] : [y, x];
+  return s.every((w) => l.some((v) => v === w || (w.length >= 5 && (v.startsWith(w) || w.startsWith(v)))));
+}
+const gameKey = (g) => norm(g.home) + '|' + norm(g.away);
+async function jackpotGames(env, request) {
   try {
     const r = await env.ASSETS.fetch(new URL('/data/jackpot.json', request.url));
-    if (!r.ok) return new Map();
+    if (!r.ok) return [];
     const d = await r.json();
-    const m = new Map();
-    for (const j of d.jackpots || []) for (const g of j.games || []) if (g.fixtureId) m.set(g.fixtureId, g.league || 'Jackpot');
-    return m;
-  } catch (e) { return new Map(); }
+    return (d.jackpots || []).flatMap((j) => j.games || []);
+  } catch (e) { return []; }
+}
+function findJackpot(games, f) {
+  return games.find((g) => (g.fixtureId && g.fixtureId === f.fixture.id) || (
+    (!g.kickoff || Math.abs(new Date(f.fixture.date) - new Date(g.kickoff)) < 36 * 3600e3) && sameTeam(g.home, f.teams.home.name) && sameTeam(g.away, f.teams.away.name)));
 }
 
 export async function onRequestGet({ env, waitUntil, request }) {
@@ -47,14 +61,14 @@ export async function onRequestGet({ env, waitUntil, request }) {
     if (!used || used.used < budget) {
       try {
         await env.DB.prepare('INSERT INTO api_budget (day, used) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET used = used + 1').bind(day).run();
-        const jp = await jackpotIds(env, request);
+        const jpg = await jackpotGames(env, request);
         const r = await fetch(`https://v3.football.api-sports.io/fixtures?date=${day}&timezone=UTC`, { headers: { 'x-apisports-key': env.API_FOOTBALL_KEY } });
         const j = await r.json();
         if (r.ok && j.response && !(j.errors && Object.keys(j.errors).length)) {
-          const fixtures = j.response.filter((f) => LEAGUES[f.league.id] || jp.has(f.fixture.id)).map((f) => ({
-            id: f.fixture.id, league: LEAGUES[f.league.id] || jp.get(f.fixture.id), kickoff: f.fixture.date, home: f.teams.home.name, away: f.teams.away.name,
+          const fixtures = j.response.map((f) => ({ f, jg: jpg.length ? findJackpot(jpg, f) : null })).filter(({ f, jg }) => LEAGUES[f.league.id] || jg).map(({ f, jg }) => ({
+            id: f.fixture.id, league: LEAGUES[f.league.id] || f.league.name, kickoff: f.fixture.date, home: f.teams.home.name, away: f.teams.away.name,
             status: f.fixture.status.short, elapsed: f.fixture.status.elapsed, hg: f.goals.home, ag: f.goals.away,
-            ft: f.score?.fulltime?.home != null ? [f.score.fulltime.home, f.score.fulltime.away] : null, jackpot: jp.has(f.fixture.id) || undefined,
+            ft: f.score?.fulltime?.home != null ? [f.score.fulltime.home, f.score.fulltime.away] : null, jk: jg ? gameKey(jg) : undefined,
           })).sort((a, b) => a.kickoff.localeCompare(b.kickoff));
           data = { updatedAt: new Date(now).toISOString(), source: 'live', fixtures };
           await env.DB.prepare('INSERT INTO cache (key, value, at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, at = excluded.at').bind(key, JSON.stringify(data), now).run();

@@ -699,8 +699,10 @@ function openAccount() {
 // ---------- router ----------
 // ---------- Jackpot predictions (SportPesa Mega / Midweek Jackpot) ----------
 async function loadJackpot() { S.jackpot = await api('/api/jackpot').catch(() => ({ jackpots: [] })); }
+const jpKey = (g) => [g.home, g.away].map((t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()).join('|');
 function jpLive(g) {
-  const f = g.fixtureId && (S.scores?.fixtures || []).find((x) => x.id === g.fixtureId);
+  const fx = S.scores?.fixtures || [];
+  const f = (g.fixtureId && fx.find((x) => x.id === g.fixtureId)) || fx.find((x) => x.jk && x.jk === jpKey(g));
   if (g.status) return { st: g.status, score: g.score };
   if (!f) return { st: new Date(g.kickoff) <= new Date() ? 'started' : 'pending' };
   if (DONE_ST.includes(f.status) && f.hg != null) {
