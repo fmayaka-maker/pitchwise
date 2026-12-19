@@ -763,6 +763,8 @@ function renderJackpot() {
           h('button', { class: 'chip', role: 'tab', 'aria-selected': String(S.jpMode === 'doubles'), onclick: () => { S.jpMode = 'doubles'; renderJackpot(); } }, `${nD} doubles · ${j.lines.toLocaleString()} lines`)),
         liveNow.length ? h('div', { class: 'jp-livebar' }, h('span', { class: 'dot-live' }), `${liveNow.length} game${liveNow.length > 1 ? 's' : ''} live · ${liveUp} pick${liveUp === 1 ? '' : 's'} winning right now`, upd ? h('span', { class: 'small' }, ` · scores ${upd}`) : null,
           h('button', { class: 'linkbtn', onclick: async (e) => { e.target.disabled = true; await loadScores(); renderJackpot(); toast('Scores updated'); } }, 'Refresh')) : null,
+        S.scores && ['budget', 'limit'].includes(S.scores.live) && j.games.some((g) => { const t = new Date(g.kickoff); return t <= new Date() && new Date() - t < 3 * 3600e3; })
+          ? h('div', { class: 'jp-livebar', style: 'background:rgba(178,106,0,.12)' }, `Live updates are paused: today's free data allowance is used up (resets 3:00 am). Final results will still be ticked.`) : null,
         h('div', { class: 'small', style: 'margin-top:8px' },
           settled ? `${correct} of ${settled} finished games correct so far. ` : '',
           `We expect about ${Math.round(j.expectedCorrect)} of ${j.games.length} correct with single picks.` + (n3 ? ` ${n3} game(s) have little data, so we always cover them with a double.` : '')),

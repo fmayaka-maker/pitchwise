@@ -56,8 +56,11 @@ export async function onRequestGet({ env, waitUntil, request }) {
   const ttl = data && isBusy(data.fixtures, now) ? Number(env.LIVE_TTL_MIN || 15) * 60e3 : 60 * 60e3;
   const budget = Number(env.LIVE_DAILY_BUDGET || 40);
 
+  let live = 'ok';
   if (env.API_FOOTBALL_KEY && age > ttl) {
+    live = 'stale';
     const used = await env.DB.prepare('SELECT used FROM api_budget WHERE day = ?').bind(day).first().catch(() => null);
+    if (used && used.used >= budget) live = 'budget';
     if (!used || used.used < budget) {
       try {
         await env.DB.prepare('INSERT INTO api_budget (day, used) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET used = used + 1').bind(day).run();
@@ -71,11 +74,12 @@ export async function onRequestGet({ env, waitUntil, request }) {
             ft: f.score?.fulltime?.home != null ? [f.score.fulltime.home, f.score.fulltime.away] : null, jk: jg ? gameKey(jg) : undefined,
           })).sort((a, b) => a.kickoff.localeCompare(b.kickoff));
           data = { updatedAt: new Date(now).toISOString(), source: 'live', fixtures };
+          live = 'ok';
           await env.DB.prepare('INSERT INTO cache (key, value, at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, at = excluded.at').bind(key, JSON.stringify(data), now).run();
-        }
-      } catch (e) { /* keep the last good answer */ }
+        } else live = (j.errors && (j.errors.requests || j.errors.rateLimit)) ? 'limit' : 'error';
+      } catch (e) { live = 'error'; /* keep the last good answer */ }
     }
   }
   if (!data) return json({ error: 'no live scores yet' }, 404);
-  return json(data, 200, { 'Cache-Control': 'public, max-age=60' });
+  return json({ ...data, live }, 200, { 'Cache-Control': 'public, max-age=60' });
 }
