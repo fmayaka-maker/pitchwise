@@ -223,6 +223,7 @@ function renderMyBets() {
     h('div', { class: 'row', style: 'align-items:flex-end' },
       h('div', {}, h('div', { class: 'eyebrow' }, h('span', { class: 'dot-live' }), live ? `${live} of your bets live now · auto-updating` : 'Auto-updates while games are on'), h('h1', {}, 'My Bets')),
       h('button', { class: 'btn ghost', style: 'width:auto;padding:0 16px;height:44px', onclick: async (e) => { e.target.disabled = true; await loadScores(); renderMyBets(); toast('Scores updated'); } }, 'Refresh')),
+    bets.length ? freshness() : null,
     bets.length ? h('div', { class: 'slip' },
       status === 'won' ? h('div', { class: 'slip-banner won' }, icon('check'), `All ${bets.length} bets won`) : status === 'lost' ? h('div', { class: 'slip-banner lost' }, icon('cross'), `${lost} lost · ${won} won of ${bets.length}`) : h('div', { class: 'slip-banner live' }, h('span', { class: 'live-dot' }), `${won} won · ${lost} lost · ${bets.length - won - lost} to play`),
       h('div', { class: 'legs' }, bets.map((b, i) => myBetRow(b, states[i]))),
@@ -438,6 +439,15 @@ function scoreRow(f) {
         openBetPicker(g, known ? known.markets : null);
       } }, '+ Bet') : null));
 }
+// how fresh the scores are, shown wherever live scores appear
+function freshness() {
+  const d = S.scores;
+  if (!d || !d.updatedAt) return null;
+  const t = new Date(d.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const mins = Math.round((Date.now() - new Date(d.updatedAt)) / 60e3);
+  if (['budget', 'limit'].includes(d.live)) return h('div', { class: 'fresh paused' }, `Live updates paused — today's free data allowance is used up. Scores shown are as of ${t}; they resume after 3:00 am and finished games are then ticked.`);
+  return h('div', { class: 'fresh' }, `Scores as of ${t}` + (mins > 1 ? ` (${mins} min ago)` : '') + (d.nextInMin != null ? ` · next update in about ${Math.max(1, d.nextInMin)} min` : ''));
+}
 function renderLive() {
   const d = S.scores;
   if (!d) return mount(h('div', { class: 'skeleton' }));
@@ -447,7 +457,8 @@ function renderLive() {
   mount(h('div', { class: 'stack' },
     h('div', { class: 'row', style: 'align-items:flex-end' },
       h('div', {}, h('div', { class: 'eyebrow' }, h('span', { class: 'dot-live' }), liveN ? `${liveN} game${liveN > 1 ? 's' : ''} live now` : 'No games live right now'), h('h1', {}, 'Live scores')), btn),
-    h('p', { class: 'small', style: 'margin:0' }, `Updated ${d.updatedAt ? fmtDT(d.updatedAt) : '—'} · scores refresh about every 15 minutes during matches; this page reloads them every minute. Free-slip games are ticked ✓ or crossed ✗ as soon as they end.`),
+    freshness(),
+    h('p', { class: 'small', style: 'margin:0' }, 'On the free data plan scores update every few minutes during matches, not second by second, so a score can be a few minutes behind the game. This page checks for new scores every minute.'),
     fx.length ? byDayHour(fx, scoreRow) : h('div', { class: 'panel small' }, 'No games in our six leagues today. Check back on the next match day.')));
 }
 
@@ -777,8 +788,7 @@ function renderJackpot() {
           h('button', { class: 'chip', role: 'tab', 'aria-selected': String(S.jpMode === 'doubles'), onclick: () => { S.jpMode = 'doubles'; renderJackpot(); } }, `${nD} doubles · ${j.lines.toLocaleString()} lines`)),
         liveNow.length ? h('div', { class: 'jp-livebar' }, h('span', { class: 'dot-live' }), `${liveNow.length} game${liveNow.length > 1 ? 's' : ''} live · ${liveUp} pick${liveUp === 1 ? '' : 's'} winning right now`, upd ? h('span', { class: 'small' }, ` · scores ${upd}`) : null,
           h('button', { class: 'linkbtn', onclick: async (e) => { e.target.disabled = true; await loadScores(); renderJackpot(); toast('Scores updated'); } }, 'Refresh')) : null,
-        S.scores && ['budget', 'limit'].includes(S.scores.live) && j.games.some((g) => { const t = new Date(g.kickoff); return t <= new Date() && new Date() - t < 3 * 3600e3; })
-          ? h('div', { class: 'jp-livebar', style: 'background:rgba(178,106,0,.12)' }, `Live updates are paused: today's free data allowance is used up (resets 3:00 am). Final results will still be ticked.`) : null,
+        j.games.some((g) => { const t = new Date(g.kickoff); return t <= new Date() && new Date() - t < 3 * 3600e3; }) ? freshness() : null,
         h('div', { class: 'small', style: 'margin-top:8px' },
           settled ? h('b', {}, `${correct} passed · ${settled - correct} failed`, ` of ${settled} finished. `) : '',
           (S.jpMode === 'b' ? `Set B is a second ticket: it keeps Set A's strongest picks and switches the ${j.switchedB} closest games (purple) to their next most likely result, so playing both covers two results on those games. Expect about ${Math.round(j.expectedCorrectB)} of ${j.games.length} correct.` : `We expect about ${Math.round(j.expectedCorrect)} of ${j.games.length} correct with Set A.`) + (n3 ? ` ${n3} game(s) have little data, so we always cover them with a double.` : '')),

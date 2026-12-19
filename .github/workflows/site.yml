@@ -75,7 +75,7 @@ jobs:
           API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
           GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
           PROJECT: ${{ vars.CLOUDFLARE_PAGES || 'pitchwise' }}
-          LIVE_TTL_MIN: ${{ vars.LIVE_TTL_MIN || '15' }}
+          LIVE_TTL_MIN: ${{ vars.LIVE_TTL_MIN || '5' }}
           LIVE_DAILY_BUDGET: ${{ vars.LIVE_DAILY_BUDGET || '50' }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then

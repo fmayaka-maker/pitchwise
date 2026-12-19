@@ -13,6 +13,11 @@ const LEAGUES = {
 const LIVE = ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE', 'INT'];
 const TZ = 'Africa/Nairobi';
 
+// minutes from now until the last of today's games should be over
+function windowLeft(fixtures, now) {
+  const ends = fixtures.filter((f) => !['FT', 'AET', 'PEN', 'PST', 'CANC', 'ABD', 'AWD', 'WO'].includes(f.status)).map((f) => new Date(f.kickoff).getTime() + 125 * 60e3);
+  return ends.length ? Math.max(0, (Math.max(...ends) - now) / 60e3) : 0;
+}
 function isBusy(fixtures, now) {
   return fixtures.some((f) => LIVE.includes(f.status) || (f.status === 'NS' && new Date(f.kickoff) - now < 15 * 60e3 && now - new Date(f.kickoff) < 3 * 3600e3));
 }
@@ -53,16 +58,24 @@ export async function onRequestGet({ env, waitUntil, request }) {
   let data = cached ? JSON.parse(cached.value) : null;
   const age = cached ? now - cached.at : Infinity;
   // during matches: LIVE_TTL_MIN (15 on the free API plan; set 1–2 on a paid plan for near-live scores)
-  const ttl = data && isBusy(data.fixtures, now) ? Number(env.LIVE_TTL_MIN || 15) * 60e3 : 90 * 60e3;
   const budget = Number(env.LIVE_DAILY_BUDGET || 50);
   const apiDay = new Date(now).toISOString().slice(0, 10); // API-Football's allowance resets at 00:00 UTC
+  // While games are on, the remaining requests are shared evenly over the rest of the day's games
+  // (never more often than LIVE_TTL_MIN; on the free plan that works out at about every 6–12 minutes).
+  // With no game on or about to start, check only every 3 hours.
+  let usedNow = 0;
+  try { usedNow = (await env.DB.prepare('SELECT used FROM api_budget WHERE day = ?').bind('utc:' + apiDay).first())?.used || 0; } catch (e) { /* first call */ }
+  const left = Math.max(1, budget - usedNow - 2);
+  const minTtl = Number(env.LIVE_TTL_MIN || 5);
+  const ttl = data && isBusy(data.fixtures, now)
+    ? Math.min(20, Math.max(minTtl, windowLeft(data.fixtures, now) / left)) * 60e3
+    : 180 * 60e3;
 
   let live = 'ok';
   if (env.API_FOOTBALL_KEY && age > ttl) {
     live = 'stale';
-    const used = await env.DB.prepare('SELECT used FROM api_budget WHERE day = ?').bind('utc:' + apiDay).first().catch(() => null);
-    if (used && used.used >= budget) live = 'budget';
-    if (!used || used.used < budget) {
+    if (usedNow >= budget) live = 'budget';
+    if (usedNow < budget) {
       try {
         await env.DB.prepare('INSERT INTO api_budget (day, used) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET used = used + 1').bind('utc:' + apiDay).run();
         const jpg = await jackpotGames(env, request);
@@ -82,5 +95,5 @@ export async function onRequestGet({ env, waitUntil, request }) {
     }
   }
   if (!data) return json({ error: 'no live scores yet' }, 404);
-  return json({ ...data, live }, 200, { 'Cache-Control': 'public, max-age=60' });
+  return json({ ...data, live, nextInMin: Math.max(0, Math.round((ttl - (now - (cached ? cached.at : now))) / 60e3)) }, 200, { 'Cache-Control': 'public, max-age=60' });
 }
