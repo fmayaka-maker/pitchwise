@@ -3,9 +3,9 @@
 
 // Premium tiers, by how likely their slips are to win. A tier opens its own slips and every lower tier's.
 export const TIERS = {
-  gold: { id: 'gold', name: 'Gold', rank: 3, about: 'Highest-chance slips: 3–4 games, each about 78%+ likely, total odds 2.0–2.9' },
-  silver: { id: 'silver', name: 'Silver', rank: 2, about: 'Strong slips: 3–4 games, each about 72%+ likely, total odds 2.4–3.9' },
-  bronze: { id: 'bronze', name: 'Bronze', rank: 1, about: 'Bigger odds: 3–4 games, each about 66%+ likely, total odds 3–6' },
+  gold: { id: 'gold', name: 'Gold', rank: 3, about: '3–4 teams, each at odds 2.00–2.60 and rated about 48%+ likely (the highest chance at these odds)' },
+  silver: { id: 'silver', name: 'Silver', rank: 2, about: '3–4 teams, each at odds 2.00–3.00 and rated 45%+ likely' },
+  bronze: { id: 'bronze', name: 'Bronze', rank: 1, about: '3–4 teams, each at odds 2.00–3.60 and rated 40%+ likely: the biggest payouts' },
 };
 const PERIODS = { week: { days: 7, label: '1 week' }, month: { days: 30, label: '1 month' }, year: { days: 365, label: '12 months' } };
 const PRICES = { // KES

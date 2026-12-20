@@ -373,14 +373,15 @@ function pickByWins(bestBy, need, ok) {
   for (let w = need - 1; w >= 0; w--) if (bestBy[w] && ok(bestBy[w])) return bestBy[w];
   return null;
 }
-function buildCombo(picks, { legs, lo, hi, minP, minOdds = 1.1, maxOdds = 1.9, winMinP, strict = false, research = false, sideOnly = false }) {
+function buildCombo(picks, { legs, lo, hi, minP, minOdds = 1.1, maxOdds = 1.9, winMinP, strict = false, research = false, sideOnly = false, minValue = null }) {
   const wMin = winMinP ?? Math.max(minP - 5, 65);
   const now = Date.now();
   const games = picks.filter((p) => new Date(p.kickoff) - now > 20 * 60e3).slice(0, 30);
   const pool = [];
   for (const g of games) {
     // strict (premium): at least two independent views must agree, and the research checks must pass
-    const okM = (m) => (!sideOnly || HOME_SIDE.test(m.code) || AWAY_SIDE.test(m.code)) && (strict ? m.agree === true : (m.agree || !g.oursBacked)) && (!research || (m.rc = researchCheck(g, m)).ok);
+    // minValue: our combined chance must beat the bookmaker's price by at least this much (value), where a price exists
+    const okM = (m) => (minValue == null || (m.value != null && m.value >= minValue)) && (!sideOnly || HOME_SIDE.test(m.code) || AWAY_SIDE.test(m.code)) && (strict ? m.agree === true : (m.agree || !g.oursBacked)) && (!research || (m.rc = researchCheck(g, m)).ok);
     g.markets.filter((m) => (SAFE_MARKETS.has(m.code) || sideOnly) && m.probability >= minP && m.odds >= minOdds && m.odds <= maxOdds && okM(m))
       .sort((a, b) => (b.pMarket != null) - (a.pMarket != null) || (b.pOurs != null) - (a.pOurs != null) || b.probability - a.probability).slice(0, 3)
       .forEach((m) => pool.push({ g, m }));
@@ -424,21 +425,23 @@ const FREE_SAFE = (legs) => ({ legs, lo: legs === 5 ? 2.4 : 2.0, hi: legs === 5 
 const FREE_MORE = (legs) => ({ legs, lo: legs === 5 ? 3.0 : 2.6, hi: legs === 5 ? 4.5 : 3.8, minP: 70, winMinP: 63, minOdds: 1.15, maxOdds: 1.65 });
 const buildBanker = (picks) => { const c = buildCombo(picks, FREE_SAFE(5)) || buildCombo(picks, FREE_SAFE(4)); return c && makeSlip(c, 'banker'); };
 // ---------- Premium tiers ----------
-// Each Premium slip has 3–4 games, total odds above 2, and no tiny-odds legs (those stay in the free slips).
-// Every leg must be agreed by at least two independent views (bookmakers, our ratings, the data provider)
-// and pass the research checks (form, head-to-head, injuries). If not enough games qualify, there is no
-// slip for that tier that day rather than a weaker one.
+// Each Premium slip has strictly 3 or 4 team picks, EVERY pick at odds of 2.00 or more.
+// Odds of 2.00 mean the bookmakers rate a pick at about 50% or less, so "high chance" here means the
+// highest chance available at those odds: picks where our combined estimate (bookmakers, our ratings,
+// the data provider) is at least as high as the price implies (value), agreed by two or more views and
+// passing the research checks (form, head-to-head, injuries). If not enough games qualify, there is
+// no slip for that tier that day rather than a weaker one.
 const TIERS = {
-  gold:   { legsTry: [3, 4], lo: 2.0, hi: 2.9, minP: 78, winMinP: 75, minOdds: 1.2, maxOdds: 1.55 },
-  silver: { legsTry: [3, 4], lo: 2.4, hi: 3.9, minP: 72, winMinP: 68, minOdds: 1.25, maxOdds: 1.8 },
-  bronze: { legsTry: [4, 3], lo: 3.0, hi: 6.2, minP: 66, winMinP: 62, minOdds: 1.3, maxOdds: 2.2 },
+  gold:   { legsTry: [3, 4], lo: 8, hi: 40, minP: 48, winMinP: 48, minOdds: 2.0, maxOdds: 2.6, minValue: -0.015 },
+  silver: { legsTry: [3, 4], lo: 8, hi: 60, minP: 45, winMinP: 45, minOdds: 2.0, maxOdds: 3.0, minValue: -0.02 },
+  bronze: { legsTry: [4, 3], lo: 8, hi: 120, minP: 40, winMinP: 40, minOdds: 2.0, maxOdds: 3.6, minValue: -0.03 },
 };
 const TIER_KINDS = Object.keys(TIERS);
 function buildTier(kind, picks) {
   const t = TIERS[kind];
   for (const legs of t.legsTry) {
     const c = buildCombo(picks, { ...t, legs, strict: true, research: true, sideOnly: true });
-    if (c && c.reduce((p, x) => p * x.m.odds, 1) > 2) return makeSlip(c, kind);
+    if (c && c.length === legs && c.every((x) => x.m.odds >= 2.0)) return makeSlip(c, kind);
   }
   return null;
 }

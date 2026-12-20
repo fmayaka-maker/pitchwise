@@ -3,9 +3,9 @@
 (function () {
   // static-host fallback (on Cloudflare /api/plans answers with the same list)
   const TIERS = [
-    { id: 'gold', name: 'Gold', rank: 3, about: 'Highest-chance slips: 3–4 games, each about 78%+ likely, total odds 2.0–2.9' },
-    { id: 'silver', name: 'Silver', rank: 2, about: 'Strong slips: 3–4 games, each about 72%+ likely, total odds 2.4–3.9' },
-    { id: 'bronze', name: 'Bronze', rank: 1, about: 'Bigger odds: 3–4 games, each about 66%+ likely, total odds 3–6' }];
+    { id: 'gold', name: 'Gold', rank: 3, about: '3–4 teams, each at odds 2.00–2.60 and rated about 48%+ likely (the highest chance at these odds)' },
+    { id: 'silver', name: 'Silver', rank: 2, about: '3–4 teams, each at odds 2.00–3.00 and rated 45%+ likely' },
+    { id: 'bronze', name: 'Bronze', rank: 1, about: '3–4 teams, each at odds 2.00–3.60 and rated 40%+ likely: the biggest payouts' }];
   const PRICES = { bronze: [299, 999, 7499], silver: [499, 1699, 12999], gold: [799, 2699, 19999] };
   const PLANS = Object.entries(PRICES).flatMap(([t, p]) => [['week', 7, '1 week'], ['month', 30, '1 month'], ['year', 365, '12 months']].map(([per, days, label], i) => ({ id: `${t}-${per}`, tier: t, period: per, name: `${t[0].toUpperCase() + t.slice(1)} · ${label}`, days, kes: p[i] })));
   const real = window.fetch.bind(window);
@@ -402,7 +402,7 @@ function slipCard(s, compact) {
     hidden && !compact ? h('a', { class: 'btn' + (tierKind ? ' btn-' + tierKind : ''), href: '#premium', onclick: () => { if (tierKind) { S.tier = tierKind; S.plan = tierKind + '-' + (S.period || 'month'); } }, style: 'display:flex;align-items:center;justify-content:center' },
       tierKind ? `Unlock with ${tierKind[0].toUpperCase() + tierKind.slice(1)}` + (S.user?.premium ? ' (upgrade)' : '') : s.kind === 'value' ? 'Unlock the big-odds slip' : 'Unlock the odds 3–4 slip') : null,
     compact || hidden ? null : h('p', { class: 'small', style: 'margin:0' }, tierKind
-      ? `${tierKind[0].toUpperCase() + tierKind.slice(1)} slip: ${n} games picked only where bookmakers, our ratings and the data provider agree, and checked for form, head-to-head and injuries (each at least ${s.legs.reduce((m, l) => Math.min(m, Math.round(l.probability)), 100)}% likely). About ${Math.round(s.chance)}% chance all ${n} win — strong, never certain.`
+      ? `${tierKind[0].toUpperCase() + tierKind.slice(1)} slip: ${n} teams, each at odds 2.00+ and rated at least ${s.legs.reduce((m, l) => Math.min(m, Math.round(l.probability)), 100)}% likely — better than their prices suggest — after checking form, head-to-head and injuries. Big total odds (${odds(s.totalOdds)}) mean a smaller chance all ${n} win (about ${Math.round(s.chance)}%); stake accordingly.`
       : premium
       ? `Bigger odds, bigger risk: about a ${Math.round(s.chance)}% chance all ${n} win.`
       : s.kind === 'banker' && n === 1 ? `Our most likely result of the day across ${'23'} competitions — about ${Math.round(s.chance)}% likely, using bookmaker-market probabilities with the margin removed where available. Very likely is not certain: about ${Math.max(1, Math.round((100 - s.chance) / 10))} in 10 such picks still lose. ${s.legs.some((l) => l.bestBook) ? 'Best odds across major bookmakers.' : ''}`
@@ -680,7 +680,7 @@ function renderPremium() {
     ? [h('h1', {}, `You are ${tname(myTier)}`), h('div', { class: 'premium-ok tier-' + myTier }, icon('crown'), h('div', {}, h('b', {}, `${tname(myTier)} slips${myTier !== 'bronze' ? ' and all lower tiers' : ''} unlocked`), h('div', { class: 'small' }, `${S.user.email} · active until ${new Date(S.user.premiumUntil).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}`))),
        h('a', { class: 'btn', href: '#picks', style: 'display:flex;align-items:center;justify-content:center' }, "See today's slips"), h('p', { class: 'small', style: 'margin:0' }, 'Buying again adds time to that tier. Upgrade any time to open the higher tiers.')]
     : [h('div', {}, h('span', { class: 'badge' }, 'PITCHWISE PREMIUM'), h('h1', { style: 'margin-top:12px' }, 'Choose your level: Gold, Silver or Bronze')),
-       h('p', { class: 'small', style: 'margin:0' }, 'Every Premium slip has 3–4 team picks with total odds above 2, chosen only where bookmakers, our ratings model and the data provider agree, and checked against form, head-to-head records and injuries. Higher tiers carry a higher chance of winning — and include every lower tier.')];
+       h('p', { class: 'small', style: 'margin:0' }, 'Every Premium slip has strictly 3 or 4 team picks, each at odds of 2.00 or more. We only pick a team when our combined estimate (bookmakers, our ratings model and the data provider) rates it at least as likely as its price suggests, and after checking form, head-to-head records and injuries. Gold has the highest chance per pick; Bronze the biggest payouts. Each tier includes every lower tier.')];
   mount(h('div', { class: 'stack', style: 'max-width:620px' }, ...head,
     h('div', { class: 'tiers', role: 'radiogroup', 'aria-label': 'Choose a tier' }, tiers.map((t) => {
       const from = plansOf(t.id)[0];
