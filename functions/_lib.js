@@ -1,11 +1,24 @@
 // Shared helpers for Pitchwise payments on Cloudflare Pages Functions.
 // Bindings: DB (D1). Secrets: PAYSTACK_SECRET_KEY. Optional: PAYSTACK_API (testing only).
 
-export const PLANS = {
-  week: { id: 'week', name: 'Weekly', days: 7, kes: 299 },
-  month: { id: 'month', name: 'Monthly', days: 30, kes: 999 },
-  year: { id: 'year', name: 'Season (12 months)', days: 365, kes: 7499 },
+// Premium tiers, by how likely their slips are to win. A tier opens its own slips and every lower tier's.
+export const TIERS = {
+  gold: { id: 'gold', name: 'Gold', rank: 3, about: 'Highest-chance slips: 3–4 games, each about 78%+ likely, total odds 2.0–2.9' },
+  silver: { id: 'silver', name: 'Silver', rank: 2, about: 'Strong slips: 3–4 games, each about 72%+ likely, total odds 2.4–3.9' },
+  bronze: { id: 'bronze', name: 'Bronze', rank: 1, about: 'Bigger odds: 3–4 games, each about 66%+ likely, total odds 3–6' },
 };
+const PERIODS = { week: { days: 7, label: '1 week' }, month: { days: 30, label: '1 month' }, year: { days: 365, label: '12 months' } };
+const PRICES = { // KES
+  bronze: { week: 299, month: 999, year: 7499 },
+  silver: { week: 499, month: 1699, year: 12999 },
+  gold: { week: 799, month: 2699, year: 19999 },
+};
+export const PLANS = {};
+for (const [tier, p] of Object.entries(PRICES)) for (const [period, kes] of Object.entries(p))
+  PLANS[`${tier}-${period}`] = { id: `${tier}-${period}`, tier, period, name: `${TIERS[tier].name} · ${PERIODS[period].label}`, days: PERIODS[period].days, kes };
+// plans sold before the tiers (kept so their payments still confirm): Bronze
+for (const [period, kes] of Object.entries(PRICES.bronze)) PLANS[period] = { ...PLANS[`bronze-${period}`], id: period, hidden: true };
+export const tierRank = (t) => TIERS[t]?.rank || 0;
 
 export const json = (body, status = 200, headers = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers } });
@@ -40,7 +53,13 @@ export async function readSession(env, request) {
   // always re-check the database, so expiry/refunds apply immediately
   const row = await env.DB.prepare('SELECT email, premium_until FROM members WHERE email = ?').bind(email).first();
   if (!row) return null;
-  return { email: row.email, premiumUntil: row.premium_until, premium: new Date(row.premium_until) > new Date() };
+  const premium = new Date(row.premium_until) > new Date();
+  const tiers = {};
+  const rs = await env.DB.prepare('SELECT tier, until FROM member_tiers WHERE email = ?').bind(email).all().catch(() => ({ results: [] }));
+  for (const t of rs.results || []) if (new Date(t.until) > new Date()) tiers[t.tier] = t.until;
+  // members from before the tiers keep full access until their plan ends
+  const tier = Object.keys(tiers).sort((a, b) => tierRank(b) - tierRank(a))[0] || (premium ? 'gold' : null);
+  return { email: row.email, premiumUntil: row.premium_until, premium, tier, tiers };
 }
 export const sessionCookie = (value, maxAgeDays = 400) =>
   `pw_premium=${value}; Path=/; Max-Age=${maxAgeDays * 86400}; HttpOnly; Secure; SameSite=Lax`;
@@ -68,13 +87,17 @@ export async function confirmPayment(env, reference) {
   }
   if (d.amount < pay.amount || d.currency !== pay.currency) return { ok: false, reason: 'amount' };
   const plan = PLANS[pay.plan];
+  // time is added to the bought tier; overall membership runs to the latest tier end
+  const trow = await env.DB.prepare('SELECT until FROM member_tiers WHERE email = ? AND tier = ?').bind(pay.email, plan.tier).first().catch(() => null);
+  const tStart = trow && new Date(trow.until) > new Date() ? new Date(trow.until) : new Date();
+  const tierUntil = new Date(tStart.getTime() + plan.days * 864e5).toISOString();
   const row = await env.DB.prepare('SELECT premium_until FROM members WHERE email = ?').bind(pay.email).first();
-  const start = row && new Date(row.premium_until) > new Date() ? new Date(row.premium_until) : new Date();
-  const until = new Date(start.getTime() + plan.days * 864e5).toISOString();
+  const until = row && new Date(row.premium_until) > new Date(tierUntil) ? row.premium_until : tierUntil;
   // mark paid first (guards against double-granting if webhook and redirect arrive together)
   const upd = await env.DB.prepare("UPDATE payments SET status = 'paid', paid_at = datetime('now') WHERE reference = ? AND status = 'pending'").bind(reference).run();
   if (upd.meta.changes === 1) {
     await env.DB.prepare('INSERT INTO members (email, premium_until) VALUES (?, ?) ON CONFLICT(email) DO UPDATE SET premium_until = excluded.premium_until').bind(pay.email, until).run();
+    await env.DB.prepare('INSERT INTO member_tiers (email, tier, until) VALUES (?, ?, ?) ON CONFLICT(email, tier) DO UPDATE SET until = excluded.until').bind(pay.email, plan.tier, tierUntil).run();
   }
   return { ok: true, email: pay.email };
 }

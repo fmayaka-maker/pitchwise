@@ -103,7 +103,7 @@ async function liveData(state) {
     if ((!c || Date.now() - c.at > 24 * 3600e3) && spare() > 4) {
       try {
         const [p] = await api('/predictions', { fixture: f.id });
-        const entry = { at: Date.now(), probs: p ? { home: pct(p.predictions.percent.home), draw: pct(p.predictions.percent.draw), away: pct(p.predictions.percent.away) } : null, bookOdds: null };
+        const entry = { at: Date.now(), probs: p ? { home: pct(p.predictions.percent.home), draw: pct(p.predictions.percent.draw), away: pct(p.predictions.percent.away) } : null, bookOdds: null, research: p ? researchFrom(p, f) : null };
         if (ODDS && spare() > 15) {
           try {
             const [o] = await api('/odds', { fixture: f.id }); // every bookmaker in one call
@@ -115,11 +115,94 @@ async function liveData(state) {
     }
     f.probs = cache[f.id]?.probs;
     f.bookOdds = cache[f.id]?.bookOdds;
+    f.research = cache[f.id]?.research || null;
   }
   for (const id of Object.keys(cache)) if (!upcoming.find((f) => String(f.id) === id)) delete cache[id];
   state.cache = cache;
   recent.sort((a, b) => b.date.localeCompare(a.date));
   return { upcoming: upcoming.filter((f) => f.probs), recent, all, source: 'live' };
+}
+
+// ---------- research: form, head-to-head and injuries ----------
+// From the provider's prediction: each team's last five league results and the last six meetings.
+function researchFrom(p, f) {
+  const form = (t) => String(t?.league?.form || '').slice(-5) || null;
+  const h2h = (p.h2h || []).filter((m) => m.goals?.home != null).sort((a, b) => String(b.fixture?.date).localeCompare(String(a.fixture?.date))).slice(0, 6);
+  const homeId = p.teams?.home?.id;
+  let w = 0, d = 0, l = 0;
+  const last = [];
+  for (const m of h2h) {
+    const hg = m.goals.home, ag = m.goals.away;
+    const ourHome = m.teams.home.id === homeId;
+    const gf = ourHome ? hg : ag, ga = ourHome ? ag : hg;
+    if (gf > ga) w++; else if (gf === ga) d++; else l++;
+    if (last.length < 3) last.push(`${m.teams.home.name} ${hg}-${ag} ${m.teams.away.name} (${String(m.fixture.date).slice(0, 4)})`);
+  }
+  return { formH: form(p.teams?.home), formA: form(p.teams?.away), h2h: h2h.length ? { n: h2h.length, w, d, l, last } : null, advice: p.predictions?.advice || null };
+}
+// Injuries and suspensions for the strongest candidate games (one request per game, kept 12 hours).
+async function fetchInjuries(state, picks) {
+  state.inj = state.inj || {};
+  const now = Date.now();
+  for (const id of Object.keys(state.inj)) if (now - state.inj[id].at > 3 * 864e5) delete state.inj[id];
+  const max = Number(process.env.INJURY_CHECKS || 8);
+  const cands = picks.filter((g) => new Date(g.kickoff) - now > 30 * 60e3 && new Date(g.kickoff) - now < 40 * 3600e3)
+    .map((g) => ({ g, best: Math.max(...g.markets.filter((m) => m.odds >= 1.2 && (m.agree || !g.oursBacked)).map((m) => m.probability), 0) }))
+    .filter((x) => x.best >= 64).sort((a, b) => b.best - a.best).slice(0, max * 2);
+  let n = 0;
+  for (const { g } of cands) {
+    const c = state.inj[g.fixtureId];
+    if (c && now - c.at < 12 * 3600e3) continue;
+    if (n >= max || spare() < 3) break;
+    try {
+      const rows = await api('/injuries', { fixture: g.fixtureId });
+      const side = (name) => rows.filter((r) => r.team?.name === name).map((r) => ({ name: r.player?.name, reason: r.player?.reason, type: r.player?.type }));
+      state.inj[g.fixtureId] = { at: now, home: side(g.home), away: side(g.away) };
+      n++;
+    } catch (e) { console.warn('injuries failed', g.fixtureId, e.message); break; }
+  }
+  for (const g of picks) g.injuries = state.inj[g.fixtureId] || null;
+  return n;
+}
+const HOME_SIDE = /^(1|1X|DNB1|H0\.5|H1\.5|1&O1\.5|1X&U3\.5)$/, AWAY_SIDE = /^(2|X2|DNB2|A0\.5|A1\.5|2&O1\.5|X2&U3\.5)$/;
+// Checks a selection against form, head-to-head and injuries. Returns { ok, score, lines }.
+// ok = false means a professional tipster would leave it out of a premium slip.
+function researchCheck(g, m) {
+  const r = g.research || {}, inj = g.injuries;
+  const side = HOME_SIDE.test(m.code) ? 'home' : AWAY_SIDE.test(m.code) ? 'away' : null;
+  const lines = [];
+  let ok = true, score = 0;
+  const wins = (f) => (f ? [...f].filter((c) => c === 'W').length : null);
+  const losses = (f) => (f ? [...f].filter((c) => c === 'L').length : null);
+  if (r.formH || r.formA) {
+    lines.push(`Recent form (last 5): ${g.home} ${r.formH || '–'} · ${g.away} ${r.formA || '–'}`);
+    if (side) {
+      const mine = side === 'home' ? r.formH : r.formA, theirs = side === 'home' ? r.formA : r.formH;
+      if (mine && wins(mine) <= 1 && losses(mine) >= 3) ok = false; // backed team in a bad run
+      score += ((wins(mine) ?? 2) - (wins(theirs) ?? 2)) * 0.01;
+    }
+  }
+  if (r.h2h) {
+    const { n, w, d, l } = r.h2h;
+    lines.push(`Head-to-head (last ${n}): ${g.home} ${w} won · ${d} drawn · ${l} lost` + (r.h2h.last?.length ? ` — latest ${r.h2h.last[0]}` : ''));
+    if (side) {
+      const [mw, ml] = side === 'home' ? [w, l] : [l, w];
+      if (n >= 4 && ml >= Math.ceil(n * 0.66) && mw === 0) ok = false; // backed team keeps losing this fixture
+      score += (mw - ml) * 0.006;
+    }
+  }
+  if (inj) {
+    const out = (a) => a.filter((p) => p.type === 'Missing Fixture');
+    const hOut = out(inj.home), aOut = out(inj.away);
+    const fmt = (team, a) => `${team} ${a.length ? a.length + ' out (' + a.slice(0, 3).map((p) => p.name + (p.reason ? ' – ' + p.reason.toLowerCase() : '')).join(', ') + (a.length > 3 ? ', …' : '') + ')' : 'none out'}`;
+    lines.push(`Injuries & suspensions: ${fmt(g.home, hOut)} · ${fmt(g.away, aOut)}`);
+    if (side) {
+      const mine = side === 'home' ? hOut.length : aOut.length, theirs = side === 'home' ? aOut.length : hOut.length;
+      if (mine >= 5 && mine - theirs >= 3) ok = false; // badly weakened side
+      score += (theirs - mine) * 0.004;
+    }
+  }
+  return { ok, score, lines, checked: !!(r.formH || r.h2h || inj) };
 }
 
 function demoData() {
@@ -136,7 +219,7 @@ function toPick(f) {
   const withValue = playable.filter((m) => m.value != null && m.value > 0.03);
   const main = (withValue.length ? withValue.sort((a, b) => b.value - a.value) : playable.sort((a, b) => b.probability - a.probability))[0];
   return {
-    fixtureId: f.id, league: f.league, kickoff: f.kickoff, home: f.home, away: f.away, probs, xg, marketBacked, oursBacked, ours,
+    fixtureId: f.id, league: f.league, kickoff: f.kickoff, home: f.home, away: f.away, probs, xg, marketBacked, oursBacked, ours, research: f.research || null,
     code: main.code, market: main.group, tip: main.label, probability: main.probability,
     fairOdds: main.fairOdds, bookOdds: main.bookOdds, bestBook: main.bestBook, books: main.books, alts: alternativesFor(markets, main), why: whyText({ home: f.home, away: f.away, ours }, main), odds: main.odds, value: main.value, markets,
   };
@@ -290,17 +373,19 @@ function pickByWins(bestBy, need, ok) {
   for (let w = need - 1; w >= 0; w--) if (bestBy[w] && ok(bestBy[w])) return bestBy[w];
   return null;
 }
-function buildCombo(picks, { legs, lo, hi, minP, minOdds = 1.1, maxOdds = 1.9, winMinP }) {
+function buildCombo(picks, { legs, lo, hi, minP, minOdds = 1.1, maxOdds = 1.9, winMinP, strict = false, research = false, sideOnly = false }) {
   const wMin = winMinP ?? Math.max(minP - 5, 65);
   const now = Date.now();
   const games = picks.filter((p) => new Date(p.kickoff) - now > 20 * 60e3).slice(0, 30);
   const pool = [];
   for (const g of games) {
-    g.markets.filter((m) => SAFE_MARKETS.has(m.code) && m.probability >= minP && m.odds >= minOdds && m.odds <= maxOdds && (m.agree || !g.oursBacked))
+    // strict (premium): at least two independent views must agree, and the research checks must pass
+    const okM = (m) => (!sideOnly || HOME_SIDE.test(m.code) || AWAY_SIDE.test(m.code)) && (strict ? m.agree === true : (m.agree || !g.oursBacked)) && (!research || (m.rc = researchCheck(g, m)).ok);
+    g.markets.filter((m) => (SAFE_MARKETS.has(m.code) || sideOnly) && m.probability >= minP && m.odds >= minOdds && m.odds <= maxOdds && okM(m))
       .sort((a, b) => (b.pMarket != null) - (a.pMarket != null) || (b.pOurs != null) - (a.pOurs != null) || b.probability - a.probability).slice(0, 3)
       .forEach((m) => pool.push({ g, m }));
     // the favourite to win, even when a safer market rates higher
-    const w = g.markets.filter((m) => WIN.has(m.code) && m.probability >= wMin && m.odds >= minOdds && m.odds <= maxOdds && (m.agree || !g.oursBacked)).sort((a, b) => b.probability - a.probability)[0];
+    const w = g.markets.filter((m) => WIN.has(m.code) && m.probability >= wMin && m.odds >= minOdds && m.odds <= maxOdds && okM(m)).sort((a, b) => b.probability - a.probability)[0];
     if (w && !pool.some((x) => x.g === g && x.m.code === w.code)) pool.push({ g, m: w });
   }
   capPool(pool, 38);
@@ -317,7 +402,8 @@ function buildCombo(picks, { legs, lo, hi, minP, minOdds = 1.1, maxOdds = 1.9, w
       const tier = chosen.reduce((t, c) => t + Math.min(leagueRank(c.g.league), 20), 0);
       const wins = chosen.filter(isWin).length;
       
-      const score = (inRange ? 0 : 10 + Math.abs(prod - lo)) - logp - backed * 0.03 + tier * 0.002 - wins * 0.05;
+      const rsc = research ? chosen.reduce((s, c) => s + (c.m.rc?.score || 0) + (c.m.rc?.checked ? 0.01 : 0), 0) : 0;
+      const score = (inRange ? 0 : 10 + Math.abs(prod - lo)) - logp - backed * 0.03 + tier * 0.002 - wins * 0.05 - rsc;
       if (!bestBy[wins] || score < bestBy[wins].score) bestBy[wins] = { score, chosen: chosen.slice(), prod };
       return;
     }
@@ -337,13 +423,32 @@ const BANKER_MIN = Number(process.env.BANKER_MIN_CHANCE || 84);
 const FREE_SAFE = (legs) => ({ legs, lo: legs === 5 ? 2.4 : 2.0, hi: legs === 5 ? 3.6 : 3.0, minP: 76, winMinP: 68, minOdds: 1.1, maxOdds: 1.5 });
 const FREE_MORE = (legs) => ({ legs, lo: legs === 5 ? 3.0 : 2.6, hi: legs === 5 ? 4.5 : 3.8, minP: 70, winMinP: 63, minOdds: 1.15, maxOdds: 1.65 });
 const buildBanker = (picks) => { const c = buildCombo(picks, FREE_SAFE(5)) || buildCombo(picks, FREE_SAFE(4)); return c && makeSlip(c, 'banker'); };
+// ---------- Premium tiers ----------
+// Each Premium slip has 3–4 games, total odds above 2, and no tiny-odds legs (those stay in the free slips).
+// Every leg must be agreed by at least two independent views (bookmakers, our ratings, the data provider)
+// and pass the research checks (form, head-to-head, injuries). If not enough games qualify, there is no
+// slip for that tier that day rather than a weaker one.
+const TIERS = {
+  gold:   { legsTry: [3, 4], lo: 2.0, hi: 2.9, minP: 78, winMinP: 75, minOdds: 1.2, maxOdds: 1.55 },
+  silver: { legsTry: [3, 4], lo: 2.4, hi: 3.9, minP: 72, winMinP: 68, minOdds: 1.25, maxOdds: 1.8 },
+  bronze: { legsTry: [4, 3], lo: 3.0, hi: 6.2, minP: 66, winMinP: 62, minOdds: 1.3, maxOdds: 2.2 },
+};
+const TIER_KINDS = Object.keys(TIERS);
+function buildTier(kind, picks) {
+  const t = TIERS[kind];
+  for (const legs of t.legsTry) {
+    const c = buildCombo(picks, { ...t, legs, strict: true, research: true, sideOnly: true });
+    if (c && c.reduce((p, x) => p * x.m.odds, 1) > 2) return makeSlip(c, kind);
+  }
+  return null;
+}
 const buildDouble = (picks) => { const c = buildCombo(picks, FREE_MORE(5)) || buildCombo(picks, FREE_MORE(4)); return c && makeSlip(c, 'double'); };
 
 function makeSlip(chosen, kind) {
   const legs = chosen.sort((a, b) => a.g.kickoff.localeCompare(b.g.kickoff)).map(({ g, m }) => ({
     fixtureId: g.fixtureId, league: g.league, kickoff: g.kickoff, home: g.home, away: g.away, probs: g.probs, xg: g.xg,
     code: m.code, market: m.group, tip: m.label, probability: m.probability, source: m.source, pOurs: m.pOurs, pMarket: m.pMarket, pApi: m.pApi, agree: m.agree, odds: m.odds, fairOdds: m.fairOdds, bookOdds: m.bookOdds, bestBook: m.bestBook, books: m.books,
-    markets: g.markets, alts: alternativesFor(g.markets, m), why: whyText(g, m), status: 'pending', score: null, minute: null,
+    markets: g.markets, alts: alternativesFor(g.markets, m), why: [...researchCheck(g, m).lines, ...whyText(g, m)], status: 'pending', score: null, minute: null,
   }));
   return {
     id: kind + '-' + legs[0].kickoff.slice(0, 10) + '-' + legs.map((l) => l.fixtureId).join('').slice(-6), kind,
@@ -451,6 +556,11 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
     state.lastFull = Date.now();
     if (data.source === 'live') state.slips = state.slips.filter((s) => s.source === 'live' || !isOpen(s)).filter((s) => s.source === 'live');
     picks = data.upcoming.map(toPick).filter(Boolean).sort((a, b) => a.kickoff.localeCompare(b.kickoff));
+    // injuries and suspensions for the strongest candidates (premium research)
+    if (data.source === 'live' && KEY) { try { const n = await fetchInjuries(state, picks); if (n) console.log('injury checks:', n); } catch (e) { console.warn('injuries:', e.message); } }
+    else for (const g of picks) g.injuries = (state.inj || {})[g.fixtureId] || null;
+    // research lines lead each pick's reasons
+    for (const p of picks) { const m = p.markets.find((x) => x.code === p.code); if (m) p.why = [...researchCheck(p, m).lines, ...p.why]; }
 
     // settle the per-pick track record (frozen at kick-off)
     if (data.source === 'live') {
@@ -496,11 +606,14 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
       const usedBy = { free: new Set(), prem: new Set() };
       const tierOf = (k) => (['banker', 'double'].includes(k) ? 'free' : 'prem');
       for (const x of state.slips.filter((x) => x.date === day)) x.legs.forEach((l) => usedBy[tierOf(x.kind)].add(l.fixtureId));
-      for (const [kind, build] of [['banker', buildBanker], ['double', buildDouble], ['safe', buildSafeSlip], ['value', buildSlip]]) {
+      // the earlier premium slips (odds 3-4 and big odds) give way to the tiers if none of their games has started
+      state.slips = state.slips.filter((x) => !(x.date === day && ['safe', 'value'].includes(x.kind) && x.legs.every((l) => new Date(l.kickoff) > Date.now() + 10 * 60e3)));
+      for (const [kind, build] of [['banker', buildBanker], ['double', buildDouble], ...TIER_KINDS.map((k) => [k, (g) => buildTier(k, g)])]) {
         if (state.slips.find((x) => x.kind === kind && x.date === day)) continue;
         const used = usedBy[tierOf(kind)];
-        const games = picks.filter((p) => dayOf(p.kickoff) === day && !used.has(p.fixtureId));
-        const fresh = ['banker', 'double'].includes(kind) ? build(games) : build(games, 5) || build(games, 4);
+        const dayGames = picks.filter((p) => dayOf(p.kickoff) === day);
+        // premium tiers use different games from each other when possible, otherwise may share
+        const fresh = build(dayGames.filter((p) => !used.has(p.fixtureId))) || (TIER_KINDS.includes(kind) ? build(dayGames) : null);
         if (fresh) {
           Object.assign(fresh, { date: day, source: data ? data.source : 'demo', id: kind + '-' + day });
           state.slips.unshift(fresh); publish = true;
@@ -514,7 +627,10 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
   // the premium slip's tips stay hidden until kick-off of each game
   const lockLeg = (l) => (new Date(l.kickoff) <= Date.now() || ['won', 'lost', 'void'].includes(l.status) ? l : { fixtureId: l.fixtureId, league: l.league, kickoff: l.kickoff, home: l.home, away: l.away, status: l.status, locked: true });
   const lockSlip = (x) => x && { ...x, legs: x.legs.map(lockLeg) };
-  const FREE = ['banker', 'double'], PREMIUM = ['safe', 'value'];
+  const FREE = ['banker', 'double'], PREMIUM = ['gold', 'silver', 'bronze', 'safe', 'value'];
+  // the tier that can open a slip (the earlier premium slips count as Bronze)
+  const slipTier = (x) => (TIER_KINDS.includes(x.kind) ? x.kind : 'bronze');
+  const RANK = { bronze: 1, silver: 2, gold: 3 };
   // older days (before 17 Dec 2026) had the 3-4 odds slip as the free slip
   const isFreeSlip = (x) => FREE.includes(x.kind) || (x.kind === 'safe' && x.date < '2026-12-17');
   const slip = ofDay('banker', today) || ofDay('banker', tomorrow);
@@ -575,7 +691,12 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
       picks: visible.map((p) => ({ fixtureId: p.fixtureId, league: p.league, kickoff: p.kickoff, home: p.home, away: p.away, locked: true })),
     });
     // Premium edition: served only to paying members (Cloudflare middleware); never uploaded to GitHub Pages
-    write(path.join(OUT, 'premium.json'), { ...common, premiumSlip: vslip, premiumSlips, picks: visible });
+    // one file per tier: a tier opens its own slips and those of lower tiers; all paid tiers see every single pick
+    for (const tier of ['bronze', 'silver', 'gold']) {
+      const slipsFor = premiumSlips.map((x) => (RANK[slipTier(x)] <= RANK[tier] ? x : lockSlip(x)));
+      write(path.join(OUT, `premium-${tier}.json`), { ...common, tier, premiumSlip: vslip, premiumSlips: slipsFor, picks: visible });
+    }
+    write(path.join(OUT, 'premium.json'), { ...common, tier: 'gold', premiumSlip: vslip, premiumSlips, picks: visible });
     const settled = state.history.filter((h) => h.result === 'won' || h.result === 'lost').sort((a, b) => b.kickoff.localeCompare(a.kickoff));
     const won = settled.filter((h) => h.result === 'won');
     const done = state.slips.filter((s) => ['won', 'lost'].includes(s.status));
@@ -588,9 +709,10 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
         bankers: done.filter((s) => s.kind === 'banker').length, bankersWon: done.filter((s) => s.kind === 'banker' && s.status === 'won').length,
         doubles: done.filter((s) => s.kind === 'double').length, doublesWon: done.filter((s) => s.kind === 'double' && s.status === 'won').length,
         premiumSlips: done.filter((s) => !isFreeSlip(s)).length, premiumSlipsWon: done.filter((s) => !isFreeSlip(s) && s.status === 'won').length,
+        tiers: Object.fromEntries(TIER_KINDS.map((k) => [k, { slips: done.filter((s) => s.kind === k).length, won: done.filter((s) => s.kind === k && s.status === 'won').length }])),
       },
       slips: [],
-      days: Object.fromEntries([...new Set(state.slips.map((x) => x.date))].map((d) => [d, Object.fromEntries(['banker', 'double', 'safe', 'value'].map((k) => {
+      days: Object.fromEntries([...new Set(state.slips.map((x) => x.date))].map((d) => [d, Object.fromEntries(['banker', 'double', ...TIER_KINDS, 'safe', 'value'].map((k) => {
         const x = ofDay(k, d); if (!x) return [k, null];
         const out = isFreeSlip(x) ? x : lockSlip(x);
         return [k, { ...out, free: isFreeSlip(x), legs: out.legs.map(({ markets, books, alts, ...l }) => l) }];
@@ -602,5 +724,5 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
   state.budget = budget;
   write(STATE, state);
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `publish=${publish}\n`);
-  console.log(`budget=${budget.used}/${DAILY_BUDGET} publish=${publish} full=${!!data} banker=${slip ? slip.legs[0].tip + ' ' + slip.chance + '%' : 'none'} double=${freeSlips.find((x) => x.kind === 'double')?.chance ?? 'none'}% premium=${vslip ? '@' + vslip.totalOdds : 'none'} api_calls=${calls}`);
+  console.log(`budget=${budget.used}/${DAILY_BUDGET} publish=${publish} full=${!!data} banker=${slip ? slip.legs[0].tip + ' ' + slip.chance + '%' : 'none'} double=${freeSlips.find((x) => x.kind === 'double')?.chance ?? 'none'}% tiers=${TIER_KINDS.map((k) => { const x = ofDay(k, today) || ofDay(k, tomorrow); return k + ':' + (x ? x.legs.length + '@' + x.totalOdds + '/' + x.chance + '%' : 'none'); }).join(',')} api_calls=${calls}`);
 })();

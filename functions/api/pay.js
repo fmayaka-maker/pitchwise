@@ -6,7 +6,7 @@ export async function onRequestPost({ env, request }) {
   const body = await request.json().catch(() => ({}));
   const plan = PLANS[body.plan];
   const email = String(body.email || '').trim().toLowerCase();
-  if (!plan) return json({ error: 'Choose a plan.' }, 400);
+  if (!plan || plan.hidden) return json({ error: 'Choose a plan.' }, 400);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) return json({ error: 'Enter a valid email address.' }, 400);
 
   const reference = 'pw_' + crypto.randomUUID().replace(/-/g, '').slice(0, 20);

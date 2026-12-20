@@ -1,7 +1,13 @@
 'use strict';
 // Free website edition (GitHub Pages): data comes from ./data/*.json, refreshed by GitHub Actions.
 (function () {
-  const PLANS = [{ id: 'week', name: 'Weekly', days: 7, kes: 299 }, { id: 'month', name: 'Monthly', days: 30, kes: 999 }, { id: 'year', name: 'Season (12 months)', days: 365, kes: 7499 }];
+  // static-host fallback (on Cloudflare /api/plans answers with the same list)
+  const TIERS = [
+    { id: 'gold', name: 'Gold', rank: 3, about: 'Highest-chance slips: 3–4 games, each about 78%+ likely, total odds 2.0–2.9' },
+    { id: 'silver', name: 'Silver', rank: 2, about: 'Strong slips: 3–4 games, each about 72%+ likely, total odds 2.4–3.9' },
+    { id: 'bronze', name: 'Bronze', rank: 1, about: 'Bigger odds: 3–4 games, each about 66%+ likely, total odds 3–6' }];
+  const PRICES = { bronze: [299, 999, 7499], silver: [499, 1699, 12999], gold: [799, 2699, 19999] };
+  const PLANS = Object.entries(PRICES).flatMap(([t, p]) => [['week', 7, '1 week'], ['month', 30, '1 month'], ['year', 365, '12 months']].map(([per, days, label], i) => ({ id: `${t}-${per}`, tier: t, period: per, name: `${t[0].toUpperCase() + t.slice(1)} · ${label}`, days, kes: p[i] })));
   const real = window.fetch.bind(window);
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   const bust = () => '?t=' + Math.floor(Date.now() / 6e4);
@@ -19,7 +25,7 @@
     if (u === '/api/picks') {
       const me = await server('/api/me', { credentials: 'same-origin' });
       const user = me ? (await me.json()).user : null;
-      const file = user && user.premium ? 'data/premium.json' : 'data/picks.json';
+      const file = user && user.premium ? `data/premium-${user.tier || 'gold'}.json` : 'data/picks.json';
       let r = await real(file + bust(), { cache: 'no-store', credentials: 'same-origin' });
       if (!r.ok && file !== 'data/picks.json') r = await real('data/picks.json' + bust(), { cache: 'no-store' });
       return json({ ...(await r.json()), user });
@@ -33,7 +39,8 @@
     if (u === '/api/results' || u === '/api/fx' || u === '/api/jackpot') { const r = await real('data/' + u.slice(5) + '.json' + bust(), { cache: 'no-store' }); return json(await r.json()); }
     const r = await server(u, opts);
     if (r) return r;
-    if (u === '/api/plans') return json({ plans: PLANS, methods: { paystack: false } });
+    if (u === '/api/plans') return json({ tiers: TIERS, plans: PLANS, methods: { paystack: false } });
+    if (u === '/api/stats' || u === '/api/hit') return json({ total: 0, today: { visitors: 0, views: 0 }, countries: [] });
     if (u === '/api/me') return json({ user: null });
     return json({ error: 'Payments open soon.' }, 503);
   };
@@ -60,7 +67,7 @@ function money(amount, cur) {
 }
 function setCur(c) { S.cur = c; S.stake = null; try { localStorage.setItem('pw_cur', c); } catch (e) {} document.getElementById('curSel').value = c; route(); }
 
-const S = { cur: defaultCur(), fx: null, stake: null, user: null, picks: null, results: null, plans: null, league: 'All', resultsLeague: null, plan: 'month', method: null };
+const S = { cur: defaultCur(), fx: null, stake: null, user: null, picks: null, results: null, plans: null, league: 'All', resultsLeague: null, plan: 'gold-month', tier: 'gold', period: 'month', method: null, stats: null };
 const LEAGUES = ['All', 'Champions League', 'Premier League', 'LaLiga', 'Serie A', 'Bundesliga', 'Ligue 1'];
 const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 // short time-zone name for labels, e.g. EAT or GMT+3
@@ -275,7 +282,7 @@ async function loadPlans() {
 
 function syncChrome() {
   const pill = document.getElementById('premiumPill');
-  pill.querySelector('span').textContent = S.user?.premium ? 'Premium' : 'Go Premium';
+  pill.querySelector('span').textContent = S.user?.premium ? (S.user.tier ? S.user.tier[0].toUpperCase() + S.user.tier.slice(1) : 'Premium') : 'Go Premium';
   const note = document.getElementById('dataNote');
   if (S.picks) {
     const src = S.picks.source === 'demo' ? 'Demo data saved 8 Dec 2026' : 'Live data';
@@ -365,15 +372,16 @@ function slipCard(s, compact) {
     : s.status === 'lost' ? h('div', { class: 'slip-banner lost' }, icon('cross'), `Slip lost — ${won} of ${s.legs.length} correct`)
     : live ? h('div', { class: 'slip-banner live' }, h('span', { class: 'live-dot' }), `Live — ${won} of ${s.legs.length} won so far · updates automatically`)
     : null;
-  const premium = s.free === false || s.kind === 'value' || (s.kind === 'safe' && (s.date || '') >= '2026-12-17');
+  const tierKind = ['gold', 'silver', 'bronze'].includes(s.kind) ? s.kind : null;
+  const premium = !!tierKind || s.free === false || s.kind === 'value' || (s.kind === 'safe' && (s.date || '') >= '2026-12-17');
   const hidden = s.legs.some((l) => l.locked);
   const n = s.legs.length;
   const KIND = n >= 3
-    ? { banker: `FREE · SAFEST ${n} GAMES`, double: `FREE · ${n} GAMES`, safe: premium ? `PREMIUM · ${n} GAMES · ODDS 3–4` : `FREE · ${n} GAMES`, value: `PREMIUM · ${n} GAMES · BIG ODDS` }
+    ? { gold: `GOLD · ${n} GAMES`, silver: `SILVER · ${n} GAMES`, bronze: `BRONZE · ${n} GAMES`, banker: `FREE · SAFEST ${n} GAMES`, double: `FREE · ${n} GAMES`, safe: premium ? `PREMIUM · ${n} GAMES · ODDS 3–4` : `FREE · ${n} GAMES`, value: `PREMIUM · ${n} GAMES · BIG ODDS` }
     : { banker: 'FREE · BANKER OF THE DAY', double: 'FREE · SAFE DOUBLE', safe: premium ? 'PREMIUM · ODDS 3–4' : 'FREE SLIP', value: 'PREMIUM · BIG ODDS' };
-  return h('section', { class: 'slip' + (compact ? ' compact' : '') + (premium ? ' premium' : '') + (s.kind === 'banker' ? ' banker' : ''), 'aria-label': KIND[s.kind] || 'Slip' },
+  return h('section', { class: 'slip' + (compact ? ' compact' : '') + (premium ? ' premium' : '') + (tierKind ? ' tier-' + tierKind : '') + (s.kind === 'banker' ? ' banker' : ''), 'aria-label': KIND[s.kind] || 'Slip' },
     h('div', { class: 'row' },
-      h('div', {}, h('span', { class: 'badge' + (premium ? ' gold' : '') }, n >= 3 ? (KIND[s.kind] || `SLIP · ${n} GAMES`) : `${KIND[s.kind] || 'SLIP'} · ${n} GAME${n > 1 ? 'S' : ''}`),
+      h('div', {}, h('span', { class: 'badge' + (tierKind ? ' tier ' + tierKind : premium ? ' gold' : '') }, n >= 3 ? (KIND[s.kind] || `SLIP · ${n} GAMES`) : `${KIND[s.kind] || 'SLIP'} · ${n} GAME${n > 1 ? 'S' : ''}`),
         !compact && s.chance ? h('div', { class: 'chance-big' }, h('b', {}, '≈ ' + Math.round(s.chance) + '%'), h('span', { class: 'small' }, n > 1 ? ` chance all ${n} win` : ' chance to win')) : null,
         compact ? h('div', { class: 'small', style: 'margin-top:6px' }, new Date(s.legs[0].kickoff).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', timeZone: TZ })) : null),
       h('div', { style: 'text-align:right' }, h('div', { class: 'small' }, 'Total odds'), h('div', { class: 'big-odds', style: 'font-size:28px' }, odds(s.totalOdds)))),
@@ -381,8 +389,11 @@ function slipCard(s, compact) {
     h('div', { class: 'legs' }, s.legs.map(slipLeg)),
     compact || hidden ? null : stakeBox(s),
     compact || hidden ? null : h('button', { class: 'btn ghost', onclick: () => { const n = s.legs.filter((l) => addBet(l, { code: l.code, label: l.tip, odds: l.odds }, true)).length; toast(n ? `Tracking ${n} game${n > 1 ? 's' : ''} in My Bets` : 'Already in My Bets'); } }, 'Track this slip in My Bets'),
-    hidden && !compact ? h('a', { class: 'btn', href: '#premium', style: 'display:flex;align-items:center;justify-content:center' }, s.kind === 'value' ? 'Unlock the big-odds slip' : 'Unlock the odds 3–4 slip') : null,
-    compact || hidden ? null : h('p', { class: 'small', style: 'margin:0' }, premium
+    hidden && !compact ? h('a', { class: 'btn' + (tierKind ? ' btn-' + tierKind : ''), href: '#premium', onclick: () => { if (tierKind) { S.tier = tierKind; S.plan = tierKind + '-' + (S.period || 'month'); } }, style: 'display:flex;align-items:center;justify-content:center' },
+      tierKind ? `Unlock with ${tierKind[0].toUpperCase() + tierKind.slice(1)}` + (S.user?.premium ? ' (upgrade)' : '') : s.kind === 'value' ? 'Unlock the big-odds slip' : 'Unlock the odds 3–4 slip') : null,
+    compact || hidden ? null : h('p', { class: 'small', style: 'margin:0' }, tierKind
+      ? `${tierKind[0].toUpperCase() + tierKind.slice(1)} slip: ${n} games picked only where bookmakers, our ratings and the data provider agree, and checked for form, head-to-head and injuries (each at least ${s.legs.reduce((m, l) => Math.min(m, Math.round(l.probability)), 100)}% likely). About ${Math.round(s.chance)}% chance all ${n} win — strong, never certain.`
+      : premium
       ? `Bigger odds, bigger risk: about a ${Math.round(s.chance)}% chance all ${n} win.`
       : s.kind === 'banker' && n === 1 ? `Our most likely result of the day across ${'23'} competitions — about ${Math.round(s.chance)}% likely, using bookmaker-market probabilities with the margin removed where available. Very likely is not certain: about ${Math.max(1, Math.round((100 - s.chance) / 10))} in 10 such picks still lose. ${s.legs.some((l) => l.bestBook) ? 'Best odds across major bookmakers.' : ''}`
       : ['banker', 'double'].includes(s.kind) && n >= 3 ? `${n} of the day's strongest picks, mostly straight wins (each at least ${s.legs.reduce((m, l) => Math.min(m, Math.round(l.probability)), 100)}% likely) — about ${Math.round(s.chance)}% chance all ${n} win. Every game is ticked ✓ or crossed ✗ here as soon as it ends.`
@@ -615,12 +626,12 @@ function renderResults() {
     d.days ? calendar(d.days) : null,
     d.days && d.days[S.calDay || dayKey(new Date())] ? h('div', { class: 'stack', style: 'gap:10px' },
       h('h2', { class: 'slip-day' }, dayTitle(S.calDay || dayKey(new Date()))),
-      ...['banker', 'double', 'safe', 'value'].map((k) => d.days[S.calDay || dayKey(new Date())][k]).filter(Boolean).map((x) => slipCard(withLive(x))))
+      ...['banker', 'double', 'gold', 'silver', 'bronze', 'safe', 'value'].map((k) => d.days[S.calDay || dayKey(new Date())][k]).filter(Boolean).map((x) => slipCard(withLive(x))))
       : d.days ? h('p', { class: 'small', style: 'margin:0' }, 'No slip on this day. Choose a marked day in the calendar.') : null,
     h('div', { class: 'stats' },
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Free safest slips won'), h('b', {}, r.bankers ? `${r.bankersWon} of ${r.bankers}` : '—')),
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Free slips won'), h('b', {}, r.doubles ? `${r.doublesWon} of ${r.doubles}` : '—')),
-      h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Premium slips won'), h('b', {}, r.premiumSlips ? `${r.premiumSlipsWon} of ${r.premiumSlips}` : '—')),
+      ...['gold', 'silver', 'bronze'].map((t) => h('div', { class: 'stat tierstat ' + t }, h('span', { class: 'small' }, `${t[0].toUpperCase() + t.slice(1)} slips won`), h('b', {}, r.tiers?.[t]?.slips ? `${r.tiers[t].won} of ${r.tiers[t].slips}` : 'starts today'))),
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Hit rate'), h('b', {}, r.hitRate == null ? '—' : r.hitRate + '%')),
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Picks settled'), h('b', {}, r.picks)),
       h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Won'), h('b', {}, r.won)),
@@ -628,6 +639,7 @@ function renderResults() {
     (d.slips || []).length ? h('h2', {}, 'Past slips') : null,
     (d.slips || []).length ? h('div', { class: 'grid' }, d.slips.map((s) => slipCard(s, true))) : null,
     h('h2', {}, 'Settled picks'), settled,
+    statsPanel(),
     leagues.length ? h('h2', {}, 'Latest full-time scores') : null,
     leagues.length ? h('div', { class: 'chips', role: 'tablist' }, leagues.map((l) => h('button', { class: 'chip', role: 'tab', 'aria-selected': String(l === S.resultsLeague), onclick: () => { S.resultsLeague = l; renderResults(); } }, l))) : null,
     h('div', { class: 'grid' }, d.recent.filter((x) => x.league === S.resultsLeague).map((x) => h('div', { class: 'card' },
@@ -640,29 +652,46 @@ function renderResults() {
 function renderPremium() {
   if (!S.plans) return mount(h('div', { class: 'skeleton' }));
   const ready = !!S.plans.methods.paystack;
-  const plan = S.plans.plans.find((p) => p.id === S.plan) || S.plans.plans[1];
+  const tiers = S.plans.tiers || [];
+  const rec = S.results?.record?.tiers || {};
+  if (!tiers.find((t) => t.id === S.tier)) S.tier = 'gold';
+  const plansOf = (t) => S.plans.plans.filter((p) => p.tier === t);
+  const plan = S.plans.plans.find((p) => p.tier === S.tier && p.period === S.period) || plansOf(S.tier)[1] || S.plans.plans[0];
+  S.plan = plan.id;
+  const price = (kes) => money(S.cur === 'KES' ? kes : conv(kes, 'KES', S.cur), S.cur);
   const err = h('p', { class: 'err', role: 'alert' });
   const email = h('input', { class: 'input', type: 'email', autocomplete: 'email', placeholder: 'you@example.com', value: S.user?.email || '' });
-  const payBtn = h('button', { class: 'btn' }, ready ? `Pay ${money(plan.kes, 'KES')} — M-Pesa or card` : 'Payments open soon');
+  const payBtn = h('button', { class: 'btn btn-' + plan.tier }, ready ? `Pay ${money(plan.kes, 'KES')} for ${plan.name} — M-Pesa or card` : 'Payments open soon');
   if (!ready) payBtn.disabled = true;
   payBtn.addEventListener('click', () => pay({ email: email.value, err, btn: payBtn }));
-  const head = S.user?.premium
-    ? [h('h1', {}, 'You are Premium'), h('div', { class: 'premium-ok' }, icon('crown'), h('div', {}, h('b', {}, 'All picks and the big-odds slip unlocked'), h('div', { class: 'small' }, `${S.user.email} · active until ${new Date(S.user.premiumUntil).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}`))),
-       h('a', { class: 'btn', href: '#picks', style: 'display:flex;align-items:center;justify-content:center' }, "See today's picks"), h('p', { class: 'small', style: 'margin:0' }, 'Paying again adds time on top of your current plan.')]
-    : [h('div', {}, h('span', { class: 'badge' }, 'PITCHWISE PREMIUM'), h('h1', { style: 'margin-top:12px' }, 'Every pick, every league, every day.')),
-       h('ul', { class: 'benefits' }, ['The big-odds slip (total odds about 5)', 'Every prediction across 24 markets', 'Best odds across major bookmakers', 'Results ticked live, no ads'].map((t) => h('li', {}, icon('tick'), t)))];
-  mount(h('div', { class: 'stack', style: 'max-width:560px' }, ...head,
-    h('div', { class: 'plans', role: 'radiogroup', 'aria-label': 'Choose a plan' }, S.plans.plans.map((p) =>
-      h('button', { class: 'plan', role: 'radio', 'aria-checked': String(p.id === plan.id), onclick: () => { S.plan = p.id; renderPremium(); } },
+  const myTier = S.user?.premium ? (S.user.tier || 'gold') : null;
+  const tname = (t) => t[0].toUpperCase() + t.slice(1);
+  const head = myTier
+    ? [h('h1', {}, `You are ${tname(myTier)}`), h('div', { class: 'premium-ok tier-' + myTier }, icon('crown'), h('div', {}, h('b', {}, `${tname(myTier)} slips${myTier !== 'bronze' ? ' and all lower tiers' : ''} unlocked`), h('div', { class: 'small' }, `${S.user.email} · active until ${new Date(S.user.premiumUntil).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}`))),
+       h('a', { class: 'btn', href: '#picks', style: 'display:flex;align-items:center;justify-content:center' }, "See today's slips"), h('p', { class: 'small', style: 'margin:0' }, 'Buying again adds time to that tier. Upgrade any time to open the higher tiers.')]
+    : [h('div', {}, h('span', { class: 'badge' }, 'PITCHWISE PREMIUM'), h('h1', { style: 'margin-top:12px' }, 'Choose your level: Gold, Silver or Bronze')),
+       h('p', { class: 'small', style: 'margin:0' }, 'Every Premium slip has 3–4 team picks with total odds above 2, chosen only where bookmakers, our ratings model and the data provider agree, and checked against form, head-to-head records and injuries. Higher tiers carry a higher chance of winning — and include every lower tier.')];
+  mount(h('div', { class: 'stack', style: 'max-width:620px' }, ...head,
+    h('div', { class: 'tiers', role: 'radiogroup', 'aria-label': 'Choose a tier' }, tiers.map((t) => {
+      const from = plansOf(t.id)[0];
+      const r = rec[t.id];
+      return h('button', { class: 'tiercard ' + t.id, role: 'radio', 'aria-checked': String(t.id === S.tier), onclick: () => { S.tier = t.id; renderPremium(); } },
+        h('span', { class: 'tier-medal', 'aria-hidden': 'true' }, t.id === 'gold' ? '🥇' : t.id === 'silver' ? '🥈' : '🥉'),
+        h('span', { style: 'flex:1;min-width:0;text-align:left' }, h('b', { style: 'display:block;font-size:17px' }, t.name + (t.id === 'gold' ? ' · highest chance' : t.id === 'bronze' ? ' · biggest odds' : '')), h('span', { class: 'small' }, t.about),
+          h('span', { class: 'small', style: 'display:block;margin-top:4px;font-weight:600' }, r && r.slips ? `Record: ${r.won} of ${r.slips} slips won` : 'Record: tracked from today')),
+        h('span', { style: 'text-align:right' }, h('span', { class: 'small' }, 'from'), h('span', { class: 'price', style: 'display:block' }, price(from.kes)), h('span', { class: 'small' }, '/ week')));
+    })),
+    h('div', { class: 'plans', role: 'radiogroup', 'aria-label': 'Choose how long' }, plansOf(S.tier).map((p) =>
+      h('button', { class: 'plan', role: 'radio', 'aria-checked': String(p.id === plan.id), onclick: () => { S.period = p.period; renderPremium(); } },
         h('span', { class: 'radio' }),
-        h('span', { style: 'flex:1' }, h('b', { style: 'display:block' }, p.name), h('span', { class: 'small' }, `${p.days} days`)),
-        h('span', {}, h('span', { class: 'price', style: 'display:block' }, money(S.cur === 'KES' ? p.kes : conv(p.kes, 'KES', S.cur), S.cur)), h('span', { class: 'small' }, Object.keys(CUR).filter((k) => k !== S.cur).map((k) => '≈ ' + money(conv(p.kes, 'KES', k), k)).join(' · ')))))),
+        h('span', { style: 'flex:1' }, h('b', { style: 'display:block' }, p.name), h('span', { class: 'small' }, `${p.days} days` + (p.period === 'year' ? ' · best value' : ''))),
+        h('span', {}, h('span', { class: 'price', style: 'display:block' }, price(p.kes)), h('span', { class: 'small' }, Object.keys(CUR).filter((k) => k !== S.cur).map((k) => '≈ ' + money(conv(p.kes, 'KES', k), k)).join(' · ')))))),
     h('label', { class: 'field' }, 'Email (your Premium is linked to it)', email),
     h('div', { class: 'paylogos' }, h('span', {}, 'M-Pesa'), h('span', {}, 'Visa'), h('span', {}, 'Mastercard'), h('span', {}, 'Airtel Money')),
     payBtn, err,
     h('p', { class: 'small', style: 'margin:0' }, 'Secure checkout by Paystack. Charged in Kenyan shillings; cards from other countries are converted by your bank. Other currencies shown are estimates.'),
     h('button', { class: 'btn ghost', type: 'button', onclick: () => openAccount() }, 'Already paid? Restore Premium'),
-    h('p', { class: 'note' }, 'One-off payment for the period chosen — no automatic renewal. 18+ only. Premium gives better analysis, not guaranteed wins.')));
+    h('p', { class: 'note' }, 'One-off payment for the period chosen — no automatic renewal. 18+ only. Our tiers reflect how likely slips are to win; no prediction is guaranteed and all past results are shown openly on the Results page.')));
 }
 
 async function pay({ email, err, btn }) {
@@ -700,7 +729,7 @@ function openAccount() {
   if (S.user?.premium) {
     dlg.replaceChildren(h('div', { class: 'stack' },
       h('div', { class: 'row' }, h('h2', { id: 'sheetTitle' }, 'Your Premium'), close),
-      h('div', { class: 'premium-ok' }, icon('crown'), h('div', {}, h('b', {}, S.user.email), h('div', { class: 'small' }, 'Active until ' + new Date(S.user.premiumUntil).toLocaleString()))),
+      h('div', { class: 'premium-ok tier-' + (S.user.tier || 'gold') }, icon('crown'), h('div', {}, h('b', {}, S.user.email), h('div', { class: 'small' }, `${(S.user.tier || 'gold').toUpperCase()} member · active until ` + fmtDT(S.user.premiumUntil)))),
       h('button', { class: 'btn ghost', onclick: async () => { await api('/api/logout', { method: 'POST' }).catch(() => {}); dlg.close(); S.user = null; S.picks = null; await loadPicks(); route(); } }, 'Sign out on this device')));
     return dlg.showModal();
   }
@@ -819,7 +848,7 @@ async function route() {
     if (page === 'mybets') { renderMyBets(); await Promise.all([loadScores(), S.picks ? null : loadPicks()]); renderMyBets(); }
     else if (page === 'live') { renderLive(); await Promise.all([loadScores(), S.picks ? null : loadPicks()]); renderLive(); }
     else if (page === 'results') { renderResults(); await loadResults(); renderResults(); }
-    else if (page === 'premium') { renderPremium(); await loadPlans(); renderPremium(); }
+    else if (page === 'premium') { renderPremium(); await Promise.all([loadPlans(), S.results ? null : loadResults().catch(() => {})]); renderPremium(); }
     else if (page === 'jackpot') { renderJackpot(); await Promise.all([loadJackpot(), S.scores ? null : loadScores()]); renderJackpot(); }
     else { renderPicks(); await Promise.all([S.picks ? null : loadPicks(), S.scores ? null : loadScores()]); renderPicks(); }
   } catch (e) {
@@ -832,6 +861,46 @@ const curSel = document.getElementById('curSel'); curSel.value = S.cur; curSel.a
 document.getElementById('sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') e.target.close(); });
 window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); });
 
+// ---------- visitors (anonymous: country only) ----------
+async function countVisit() {
+  try {
+    if (sessionStorage.getItem('pw_hit')) return;
+    let vid = null;
+    try { vid = localStorage.getItem('pw_vid'); if (!vid) { vid = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(36).padStart(2, '0')).join('').slice(0, 24); localStorage.setItem('pw_vid', vid); } } catch (e) { vid = Math.random().toString(36).slice(2, 20) + 'x0000000'; }
+    await api('/api/hit', { method: 'POST', body: { vid } });
+    sessionStorage.setItem('pw_hit', '1');
+  } catch (e) { /* counting is optional */ }
+}
+async function loadStats() { try { S.stats = await api('/api/stats'); } catch (e) { S.stats = null; } renderFootStats(); }
+const flag = (cc) => (/^[A-Z]{2}$/.test(cc) && cc !== 'XX' ? String.fromCodePoint(...[...cc].map((c) => 0x1f1a5 + c.charCodeAt(0))) : '🌍');
+const countryName = (cc) => { try { return cc === 'XX' ? 'Other' : new Intl.DisplayNames([navigator.language || 'en'], { type: 'region' }).of(cc); } catch (e) { return cc; } };
+const fmtN = (n) => Number(n || 0).toLocaleString();
+function renderFootStats() {
+  const el = document.getElementById('visitStats');
+  const st = S.stats;
+  if (!el) return;
+  if (!st || !st.total) { el.textContent = ''; return; }
+  const nc = st.countriesAllTime || st.countries.length;
+  el.textContent = `👁 ${fmtN(st.total)} visitor${st.total === 1 ? '' : 's'} · ${fmtN(st.today?.visitors)} today · ${fmtN(nc)} countr${nc === 1 ? 'y' : 'ies'}`;
+}
+function statsPanel() {
+  const st = S.stats;
+  if (!st || !st.total) return null;
+  const max = Math.max(...st.countries.map((c) => c.visitors), 1);
+  return h('section', { class: 'panel' }, h('h2', {}, 'Visitors'),
+    h('div', { class: 'stats', style: 'margin:8px 0 12px' },
+      h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Total visitors'), h('b', {}, fmtN(st.total))),
+      h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Visitors today'), h('b', {}, fmtN(st.today?.visitors))),
+      h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Page visits today'), h('b', {}, fmtN(st.today?.views))),
+      h('div', { class: 'stat' }, h('span', { class: 'small' }, 'Countries'), h('b', {}, fmtN(st.countriesAllTime || st.countries.length)))),
+    h('div', { class: 'small', style: 'margin-bottom:6px' }, 'Where visitors come from (last 30 days)'),
+    h('div', { class: 'cc-list' }, st.countries.map((c) => h('div', { class: 'cc-row' },
+      h('span', { class: 'cc-name' }, h('span', { 'aria-hidden': 'true' }, flag(c.country) + ' '), countryName(c.country)),
+      h('span', { class: 'cc-bar' }, h('i', { style: `width:${Math.max(3, (c.visitors / max) * 100)}%` })),
+      h('b', { class: 'cc-n' }, fmtN(c.visitors))))),
+    h('p', { class: 'small', style: 'margin:8px 0 0' }, 'Counted anonymously: only the country is recorded, never names or IP addresses.'));
+}
+
 (async function init() {
   const q = new URLSearchParams(location.search);
   if (q.has('premium')) {
@@ -840,6 +909,7 @@ window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); })
   }
   await loadFx();
   route();
+  countVisit().then(loadStats);
   loadScores().then(updateBetCount);
   let last = Date.now();
   setInterval(async () => {
