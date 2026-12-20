@@ -19,24 +19,34 @@
       return r;
     } catch (e) { return null; }
   }
+  // a data file as JSON, or null when it is missing or not JSON (a missing path can return the app page)
+  async function dataFile(file, opts) {
+    try {
+      const r = await real(file + bust(), { cache: 'no-store', credentials: 'same-origin', ...(opts || {}) });
+      if (!r.ok || !(r.headers.get('content-type') || '').includes('json')) return null;
+      return await r.json();
+    } catch (e) { return null; }
+  }
   window.fetch = async function (url, opts) {
     const u = String(url);
     if (!u.startsWith('/api/')) return real(url, opts);
     if (u === '/api/picks') {
       const me = await server('/api/me', { credentials: 'same-origin' });
       const user = me ? (await me.json()).user : null;
-      const file = user && user.premium ? `data/premium-${user.tier || 'gold'}.json` : 'data/picks.json';
-      let r = await real(file + bust(), { cache: 'no-store', credentials: 'same-origin' });
-      if (!r.ok && file !== 'data/picks.json') r = await real('data/picks.json' + bust(), { cache: 'no-store' });
-      return json({ ...(await r.json()), user });
+      // members: their tier's file, then the full premium file (Gold), then the public file
+      const files = user && user.premium ? [`data/premium-${user.tier || 'gold'}.json`, ...(user.tier === 'gold' || !user.tier ? ['data/premium.json'] : []), 'data/picks.json'] : ['data/picks.json'];
+      for (const f of files) { const d = await dataFile(f); if (d) return json({ ...d, user }); }
+      return json({ error: 'unavailable' }, 503);
     }
     if (u === '/api/scores') {
       const live = await server('/api/scores');
       if (live) return live;
-      const r = await real('data/scores.json' + bust(), { cache: 'no-store' });
-      return r.ok ? json(await r.json()) : json({ fixtures: [] });
+      return json((await dataFile('data/scores.json')) || { fixtures: [] });
     }
-    if (u === '/api/results' || u === '/api/fx' || u === '/api/jackpot') { const r = await real('data/' + u.slice(5) + '.json' + bust(), { cache: 'no-store' }); return json(await r.json()); }
+    if (u === '/api/results' || u === '/api/fx' || u === '/api/jackpot') {
+      const d = await dataFile('data/' + u.slice(5) + '.json');
+      return d ? json(d) : json({ error: 'unavailable' }, 503);
+    }
     const r = await server(u, opts);
     if (r) return r;
     if (u === '/api/plans') return json({ tiers: TIERS, plans: PLANS, methods: { paystack: false } });

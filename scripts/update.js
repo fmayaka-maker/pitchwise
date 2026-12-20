@@ -679,6 +679,9 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
     }
   }
 
+  // the member files must always exist (a missing file would break the site for members)
+  if (['premium-bronze', 'premium-silver', 'premium-gold', 'premium', 'picks', 'results'].some((f) => !fs.existsSync(path.join(OUT, f + '.json')))) publish = true;
+
   // 4) Publish
   if (publish) {
     const source = data ? data.source : prevPicks?.source || 'demo';
