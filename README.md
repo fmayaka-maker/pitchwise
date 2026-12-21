@@ -24,6 +24,16 @@ The `site/` folder is a free edition published on GitHub Pages by `.github/workf
 - Only the free slip is published with its tips. Premium tips and the private track-record data never reach the public repo or the website.
 - Payments need a server: the full service in `src/`, or serverless functions (as on Soko Plus).
 
+## Booking codes
+
+Every slip can show bookmaker booking codes with a Copy button.
+
+- **Free slips:** `data/slip-codes.json` (public).
+- **Paid tiers:** `data/premium-codes-gold.json`, `-silver`, `-bronze`, or the repository secrets `SLIP_CODES_GOLD`, `SLIP_CODES_SILVER`, `SLIP_CODES_BRONZE` (secrets keep them out of the public repo). Each file is served only to that tier and higher.
+- **Gold picks card:** `data/gold-tips.json` or the `GOLD_TIPS` secret: a hand-picked Gold set with its codes, shown only to Gold.
+
+Format: `{"slips":[{"date":"2026-12-21","kind":"banker","fixtureIds":[123,456],"codes":[{"site":"Betika","code":"ABC123","totalOdds":3.1,"note":"optional"}],"note":"optional"}]}`. An entry shows on the slip with the same date and kind, and only if every listed game is in that slip, so codes never show on a slip that was rebuilt. Codes are made by hand on each bookmaker's site; a game that has started can no longer go in a code.
+
 ## Go live with payments (Cloudflare Pages + Paystack)
 
 The GitHub robot publishes the site **and** its payment functions (`functions/`) to Cloudflare Pages, with a D1 database for Premium members. It creates the database and the project by itself on the first run.

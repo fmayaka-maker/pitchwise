@@ -37,7 +37,12 @@
       const files = user && user.premium ? [`data/premium-${user.tier || 'gold'}.json`, ...(user.tier === 'gold' || !user.tier ? ['data/premium.json'] : []), 'data/picks.json'] : ['data/picks.json'];
       // Gold members also get the day's hand-picked Gold set with booking codes (served only to Gold)
       const goldTips = user && user.premium && (!user.tier || user.tier === 'gold') ? await dataFile('data/premium-gold-tips.json') : null;
-      for (const f of files) { const d = await dataFile(f); if (d) return json({ ...d, user, goldTips }); }
+      // booking codes: free slips (public file), plus each paid tier the member has (members-only files)
+      const RANKS = { bronze: 1, silver: 2, gold: 3 };
+      const myRank = user && user.premium ? RANKS[user.tier || 'gold'] || 0 : 0;
+      const codeFiles = ['data/slip-codes.json', ...Object.keys(RANKS).filter((t) => RANKS[t] <= myRank).map((t) => `data/premium-codes-${t}.json`)];
+      const slipCodes = (await Promise.all(codeFiles.map((f) => dataFile(f)))).flatMap((c) => (c && Array.isArray(c.slips) ? c.slips : []));
+      for (const f of files) { const d = await dataFile(f); if (d) return json({ ...d, user, goldTips, slipCodes }); }
       return json({ error: 'unavailable' }, 503);
     }
     if (u === '/api/scores') {
@@ -399,6 +404,7 @@ function slipCard(s, compact) {
       h('div', { style: 'text-align:right' }, h('div', { class: 'small' }, 'Total odds'), h('div', { class: 'big-odds', style: 'font-size:28px' }, odds(s.totalOdds)))),
     banner,
     h('div', { class: 'legs' }, s.legs.map(slipLeg)),
+    compact || hidden ? null : codesBlock(s.codes, s.codesNote),
     compact || hidden ? null : stakeBox(s),
     compact || hidden ? null : h('button', { class: 'btn ghost', onclick: () => { const n = s.legs.filter((l) => addBet(l, { code: l.code, label: l.tip, odds: l.odds }, true)).length; toast(n ? `Tracking ${n} game${n > 1 ? 's' : ''} in My Bets` : 'Already in My Bets'); } }, 'Track this slip in My Bets'),
     hidden && !compact ? h('a', { class: 'btn' + (tierKind ? ' btn-' + tierKind : ''), href: '#premium', onclick: () => { if (tierKind) { S.tier = tierKind; S.plan = tierKind + '-' + (S.period || 'month'); } }, style: 'display:flex;align-items:center;justify-content:center' },
@@ -503,6 +509,25 @@ function copyText(text, okMsg) {
   };
   if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => toast(okMsg), fallback); else fallback();
 }
+// Booking codes for a slip: an entry matches on date and kind, and every game it lists must be in the slip
+function withCodes(slip, d) {
+  if (!slip || slip.legs.some((l) => l.locked)) return slip;
+  const ids = new Set(slip.legs.map((l) => String(l.fixtureId)));
+  const hit = (d.slipCodes || []).find((e) => e.date === slip.date && (!e.kind || e.kind === slip.kind)
+    && (!Array.isArray(e.fixtureIds) || (e.fixtureIds.length && e.fixtureIds.every((id) => ids.has(String(id))))));
+  return hit ? { ...slip, codes: hit.codes || [], codesNote: hit.note } : slip;
+}
+function codesBlock(codes, note) {
+  if (!codes || !codes.length) return null;
+  return h('div', { class: 'stack', style: 'gap:8px' },
+    h('h3', { class: 'gold-h' }, 'Booking codes'),
+    h('div', { class: 'gold-codes' }, codes.map((c) => h('div', { class: 'gold-code' },
+      h('div', {}, h('div', { class: 'small' }, c.site), h('code', { class: 'code-text' }, c.code),
+        c.totalOdds ? h('div', { class: 'small' }, `Total odds ${odds(c.totalOdds)}`) : null,
+        c.note ? h('div', { class: 'small' }, c.note) : null),
+      h('button', { class: 'btn gold-copy', 'aria-label': `Copy ${c.site} code ${c.code}`, onclick: () => copyText(c.code, `${c.site} code ${c.code} copied`) }, 'Copy')))),
+    note ? h('p', { class: 'small', style: 'margin:0' }, note) : null);
+}
 function goldTipsCard(d) {
   const g = d.goldTips;
   const isGold = S.user?.premium && (!S.user.tier || S.user.tier === 'gold');
@@ -553,8 +578,8 @@ function renderPicks() {
     h('a', { class: 'panel jp-promo', href: '#jackpot' }, h('div', {}, h('b', {}, 'SportPesa Jackpot predictions'), h('div', { class: 'small' }, 'All jackpot games analysed — single picks or with doubles')), h('span', { 'aria-hidden': 'true' }, '›')),
     ...[...new Set([...(d.freeSlips || []), ...(d.premiumSlips || [])].map((x) => x.date))].sort().map((day) => h('div', { class: 'stack', style: 'gap:10px' },
       h('h2', { class: 'slip-day' }, dayTitle(day)),
-      ...(d.freeSlips || []).filter((x) => x.date === day).map((x) => slipCard(withLive(x))),
-      ...(d.premiumSlips || []).filter((x) => x.date === day).map((x) => slipCard(withLive({ ...x, free: false }))))),
+      ...(d.freeSlips || []).filter((x) => x.date === day).map((x) => slipCard(withLive(withCodes(x, d)))),
+      ...(d.premiumSlips || []).filter((x) => x.date === day).map((x) => slipCard(withLive(withCodes({ ...x, free: false }, d)))))),
     d.error && !d.picks.length ? h('div', { class: 'panel' }, 'Fixtures are refreshing — please check back in a few minutes.') : null,
     d.pickOfTheDay ? heroCard(d.pickOfTheDay) : null,
     list.length ? h('h2', {}, 'More predictions') : null,

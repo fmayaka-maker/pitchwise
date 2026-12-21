@@ -77,6 +77,25 @@ jobs:
           else rm -f site/data/premium-gold-tips.json; fi
           if [ -f site/data/premium-gold-tips.json ]; then node -e "JSON.parse(require('fs').readFileSync('site/data/premium-gold-tips.json','utf8'))" && echo "Gold picks file ready" || { echo "::warning::Gold picks are not valid JSON - left out"; rm -f site/data/premium-gold-tips.json; }; fi
 
+      # Booking codes. Free slips: data/slip-codes.json (public). Paid tiers: the SLIP_CODES_GOLD/SILVER/BRONZE
+      # secrets if set (private), else data/premium-codes-<tier>.json; served only to that tier and higher.
+      - name: Add booking codes
+        env:
+          SLIP_CODES_GOLD: ${{ secrets.SLIP_CODES_GOLD }}
+          SLIP_CODES_SILVER: ${{ secrets.SLIP_CODES_SILVER }}
+          SLIP_CODES_BRONZE: ${{ secrets.SLIP_CODES_BRONZE }}
+        run: |
+          mkdir -p site/data
+          if [ -f data/slip-codes.json ]; then cp data/slip-codes.json site/data/slip-codes.json; else rm -f site/data/slip-codes.json; fi
+          for t in gold silver bronze; do
+            v=$(printenv "SLIP_CODES_$(echo $t | tr a-z A-Z)" || true); out="site/data/premium-codes-$t.json"
+            if [ -n "$v" ]; then printf '%s' "$v" > "$out"; elif [ -f "data/premium-codes-$t.json" ]; then cp "data/premium-codes-$t.json" "$out"; else rm -f "$out"; fi
+          done
+          for f in site/data/slip-codes.json site/data/premium-codes-*.json; do
+            [ -f "$f" ] || continue
+            node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" "$f" || { echo "::warning::$f is not valid JSON - left out"; rm -f "$f"; }
+          done
+
       # ---------- Main site: Cloudflare Pages (with Premium payments) ----------
       - name: Publish to Cloudflare (site + payments)
         if: steps.update.outputs.publish == 'true' || env.AUTO != 'true'
