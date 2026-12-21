@@ -1,0 +1,22 @@
+{
+  "title": "Tonight's Gold picks",
+  "date": "2026-12-21",
+  "expires": "2026-12-22T02:00:00Z",
+  "picks": [
+    { "home": "Al Ittihad", "away": "Al Shabab", "league": "Saudi Pro League", "kickoff": "2026-12-21T17:00:00Z", "tip": "Al Ittihad to win", "odds": 2.08 },
+    { "home": "Trabzonspor", "away": "Kocaelispor", "league": "Turkish Super Lig", "kickoff": "2026-12-21T17:00:00Z", "tip": "Under 2.5 goals", "odds": 2.08 },
+    { "home": "Chelsea", "away": "Aston Villa", "league": "Premier League", "kickoff": "2026-12-21T20:00:00Z", "tip": "Chelsea to win", "odds": 2.08 },
+    { "home": "Athletic Club", "away": "Real Betis", "league": "LaLiga", "kickoff": "2026-12-21T20:00:00Z", "tip": "Athletic Club to win", "odds": 1.97 },
+    { "home": "Famalicao", "away": "Porto", "league": "Liga Portugal", "kickoff": "2026-12-21T20:45:00Z", "tip": "Under 2.5 goals", "odds": 2.04 }
+  ],
+  "oddsNote": "Odds shown are Betika's. Each pick is about 45 to 49 percent likely, but all five together come in only about 2 times in 100, so singles are the steadier way to play them.",
+  "codes": [
+    { "site": "Betika", "code": "WSYphr", "totalOdds": 36.16, "note": "Type it exactly, with the small letters." },
+    { "site": "SportyBet", "code": "4DE0RM", "totalOdds": 37.40, "note": "The 0 is a zero." },
+    { "site": "SportPesa", "code": "BUIGRY", "totalOdds": 35.37 }
+  ],
+  "notes": [
+    "Mozzart: no booking code tonight, so add the five picks to your slip by hand.",
+    "1xBet: no booking code tonight."
+  ]
+}
