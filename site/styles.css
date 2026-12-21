@@ -271,3 +271,17 @@ p a, .note a, .small a, li a{text-decoration:underline;text-underline-offset:2px
 .cc-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cc-bar{height:8px;border-radius:4px;background:var(--card2);overflow:hidden}.cc-bar i{display:block;height:100%;background:var(--accent)}
 .cc-n{text-align:right}
+
+/* Gold picks with booking codes */
+.gold-tips-promo{display:flex;align-items:center;justify-content:space-between;gap:12px;text-decoration:none;color:inherit;border-left:3px solid var(--gold-line)}
+.gold-lock{color:var(--gold-line)}
+.gold-picks{display:flex;flex-direction:column;gap:8px}
+.gold-pick{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line2);border-radius:12px}
+.gold-n{flex:none;width:26px;height:26px;border-radius:50%;background:var(--gold);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px}
+.gold-main{flex:1;min-width:0}
+.gold-odds{font:700 18px var(--display)}
+.gold-h{margin:4px 0 0;font:700 16px var(--display)}
+.gold-codes{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.gold-code{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px;border:1px solid var(--gold-line);border-radius:12px}
+.code-text{display:block;font:700 22px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:1.5px;user-select:all;-webkit-user-select:all;margin:2px 0}
+.gold-copy{flex:none;width:auto;padding:10px 16px}

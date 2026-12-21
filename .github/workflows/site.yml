@@ -65,6 +65,18 @@ jobs:
             site/data
           key: pitchwise-data-${{ github.run_id }}
 
+      # Gold picks with booking codes (served only to Gold members by functions/_middleware.js).
+      # Source: the GOLD_TIPS secret if set (keeps the picks private), else data/gold-tips.json.
+      - name: Add Gold picks and booking codes
+        env:
+          GOLD_TIPS: ${{ secrets.GOLD_TIPS }}
+        run: |
+          mkdir -p site/data
+          if [ -n "$GOLD_TIPS" ]; then printf '%s' "$GOLD_TIPS" > site/data/premium-gold-tips.json
+          elif [ -f data/gold-tips.json ]; then cp data/gold-tips.json site/data/premium-gold-tips.json
+          else rm -f site/data/premium-gold-tips.json; fi
+          if [ -f site/data/premium-gold-tips.json ]; then node -e "JSON.parse(require('fs').readFileSync('site/data/premium-gold-tips.json','utf8'))" && echo "Gold picks file ready" || { echo "::warning::Gold picks are not valid JSON - left out"; rm -f site/data/premium-gold-tips.json; }; fi
+
       # ---------- Main site: Cloudflare Pages (with Premium payments) ----------
       - name: Publish to Cloudflare (site + payments)
         if: steps.update.outputs.publish == 'true' || env.AUTO != 'true'
@@ -114,7 +126,7 @@ jobs:
       # ---------- Optional free mirror on GitHub Pages (free picks only) ----------
       - name: Prepare GitHub Pages copy (no Premium data)
         if: vars.GITHUB_PAGES == 'true' && steps.update.outputs.publish == 'true'
-        run: rm -rf _gh && cp -r site _gh && rm -f _gh/data/premium.json
+        run: rm -rf _gh && cp -r site _gh && rm -f _gh/data/premium*.json
       - uses: actions/configure-pages@v5
         if: vars.GITHUB_PAGES == 'true' && steps.update.outputs.publish == 'true'
       - uses: actions/upload-pages-artifact@v3

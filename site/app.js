@@ -35,7 +35,9 @@
       const user = me ? (await me.json()).user : null;
       // members: their tier's file, then the full premium file (Gold), then the public file
       const files = user && user.premium ? [`data/premium-${user.tier || 'gold'}.json`, ...(user.tier === 'gold' || !user.tier ? ['data/premium.json'] : []), 'data/picks.json'] : ['data/picks.json'];
-      for (const f of files) { const d = await dataFile(f); if (d) return json({ ...d, user }); }
+      // Gold members also get the day's hand-picked Gold set with booking codes (served only to Gold)
+      const goldTips = user && user.premium && (!user.tier || user.tier === 'gold') ? await dataFile('data/premium-gold-tips.json') : null;
+      for (const f of files) { const d = await dataFile(f); if (d) return json({ ...d, user, goldTips }); }
       return json({ error: 'unavailable' }, 503);
     }
     if (u === '/api/scores') {
@@ -492,6 +494,51 @@ function renderLive() {
     fx.length ? byDayHour(fx, scoreRow) : h('div', { class: 'panel small' }, 'No games in our six leagues today. Check back on the next match day.')));
 }
 
+// ---------- Gold picks with booking codes (hand-picked set, Gold members only) ----------
+function copyText(text, okMsg) {
+  const fallback = () => {
+    const ta = h('textarea', { readonly: true, style: 'position:fixed;opacity:0;top:0;left:0' }); ta.value = text; document.body.append(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} ta.remove();
+    toast(ok ? okMsg : 'Could not copy — press and hold the code to copy it');
+  };
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => toast(okMsg), fallback); else fallback();
+}
+function goldTipsCard(d) {
+  const g = d.goldTips;
+  const isGold = S.user?.premium && (!S.user.tier || S.user.tier === 'gold');
+  if (!g || !Array.isArray(g.picks)) {
+    if (isGold) return null;
+    return h('a', { class: 'panel gold-tips-promo', href: '#premium', onclick: () => { S.tier = 'gold'; S.plan = 'gold-' + (S.period || 'month'); } },
+      h('div', {}, h('span', { class: 'badge tier gold' }, 'GOLD'),
+        h('b', { style: 'display:block;margin-top:8px' }, 'Gold picks with booking codes'),
+        h('div', { class: 'small' }, 'Hand-picked games with ready-made booking codes for Betika, SportyBet and SportPesa, so you can load the whole slip in one step.')),
+      h('span', { class: 'gold-lock', 'aria-hidden': 'true' }, icon('lock')));
+  }
+  if (g.expires && new Date(g.expires) < new Date()) return null;
+  const n = g.picks.length;
+  return h('section', { class: 'slip premium tier-gold gold-tips', 'aria-label': 'Gold picks with booking codes' },
+    h('div', { class: 'row' },
+      h('div', {}, h('span', { class: 'badge tier gold' }, `GOLD · ${n} PICKS · BOOKING CODES`),
+        h('h2', { style: 'margin:8px 0 0' }, g.title || 'Gold picks'),
+        g.date ? h('div', { class: 'small' }, fmtDay(g.date + 'T12:00:00+03:00')) : null)),
+    h('div', { class: 'gold-picks' }, g.picks.map((p, i) => h('div', { class: 'gold-pick' },
+      h('span', { class: 'gold-n' }, String(i + 1)),
+      h('div', { class: 'gold-main' },
+        h('b', {}, p.tip),
+        h('div', { class: 'small' }, `${p.home} v ${p.away}`, p.league ? ` · ${p.league}` : ''),
+        h('div', { class: 'small' }, when(p.kickoff))),
+      p.odds ? h('div', { class: 'gold-odds' }, odds(p.odds)) : null))),
+    g.oddsNote ? h('p', { class: 'small', style: 'margin:0' }, g.oddsNote) : null,
+    h('h3', { class: 'gold-h' }, 'Booking codes'),
+    h('div', { class: 'gold-codes' }, (g.codes || []).map((c) => h('div', { class: 'gold-code' },
+      h('div', {}, h('div', { class: 'small' }, c.site), h('code', { class: 'code-text' }, c.code),
+        c.totalOdds ? h('div', { class: 'small' }, `Total odds ${odds(c.totalOdds)}`) : null,
+        c.note ? h('div', { class: 'small' }, c.note) : null),
+      h('button', { class: 'btn btn-gold gold-copy', 'aria-label': `Copy ${c.site} code ${c.code}`, onclick: () => copyText(c.code, `${c.site} code ${c.code} copied`) }, 'Copy')))),
+    ...(g.notes || []).map((t) => h('p', { class: 'small', style: 'margin:0' }, t)),
+    h('p', { class: 'small', style: 'margin:0' }, g.footer || 'Codes load the picks into a betslip on that site; check every price there before you stake. 18+ only, and never stake more than you can afford to lose.'));
+}
+
 function renderPicks() {
   const d = S.picks;
   if (!d) return mount(h('div', { class: 'stack' }, h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' })));
@@ -502,6 +549,7 @@ function renderPicks() {
   const main = h('div', { class: 'stack' },
     h('div', {}, h('div', { class: 'eyebrow' }, h('span', { class: 'dot-live' }), d.source === 'demo' ? 'Real fixtures · saved snapshot' : 'Live fixtures · updated automatically'),
       h('h1', {}, 'Free picks every day')),
+    goldTipsCard(d),
     h('a', { class: 'panel jp-promo', href: '#jackpot' }, h('div', {}, h('b', {}, 'SportPesa Jackpot predictions'), h('div', { class: 'small' }, 'All jackpot games analysed — single picks or with doubles')), h('span', { 'aria-hidden': 'true' }, '›')),
     ...[...new Set([...(d.freeSlips || []), ...(d.premiumSlips || [])].map((x) => x.date))].sort().map((day) => h('div', { class: 'stack', style: 'gap:10px' },
       h('h2', { class: 'slip-day' }, dayTitle(day)),
