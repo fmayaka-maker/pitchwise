@@ -73,6 +73,10 @@ function parseFixtures(text, now = new Date(), daysAhead = 3) {
 async function backupData(fetchText, opts = {}) {
   const text = await fetchText('https://www.football-data.co.uk/fixtures.csv');
   const upcoming = parseFixtures(text, opts.now || new Date(), opts.daysAhead || 4);
+  if (!upcoming.length) {
+    const lines = String(text || '').split(/\r?\n/).filter((l) => l.trim());
+    console.log('backup feed: rows', Math.max(lines.length - 1, 0), '| header', (lines[0] || '').slice(0, 80), '| first', (lines[1] || '').slice(0, 60), '| last', (lines[lines.length - 1] || '').slice(0, 60));
+  }
   return { upcoming, recent: [], all: [], source: 'backup' };
 }
 
