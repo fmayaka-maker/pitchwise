@@ -15,7 +15,7 @@
     { "site": "SportPesa", "code": "FXFONO", "totalOdds": 7.98, "note": "The O letters are capital O, not zero." }
   ],
   "notes": [
-    "Mozzart: no booking code, since its codes need an account. Add the three picks to your slip by hand.",
+    "Mozzart: no booking code, since its website only loads codes and does not make them from a slip. Add the three picks to your slip by hand.",
     "1xBet: no booking code today."
   ]
 }
