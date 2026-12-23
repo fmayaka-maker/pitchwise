@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { priceMarkets, settle, collectBookOdds } = require('./markets');
 const MODEL = require('./model');
+const BACKUP = require('./backup-feed');
 const JACKPOT = require('./jackpot');
 let MODELS = {};
 
@@ -552,8 +553,21 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
   }
   MODELS = state.model?.models || {};
   if (full) {
-    try { data = KEY ? await liveData(state) : demoData(); }
-    catch (e) { console.error('Full refresh failed, keeping current data:', e.message); }
+    if (KEY) {
+      try { data = await liveData(state); }
+      catch (e) { console.error('API-Football refresh failed:', e.message); }
+    }
+    // backup feed (no key needed) when API-Football is missing, suspended or returns nothing
+    if (!data || !data.upcoming.length) {
+      try {
+        const fetchText = async (u) => { const r = await fetch(u, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error(r.status); return r.text(); };
+        const b = await BACKUP.backupData(fetchText);
+        console.log('backup feed games:', b.upcoming.length);
+        if (b.upcoming.length) data = b;
+      } catch (e) { console.warn('backup feed failed:', e.message); }
+    }
+    if (!data && !KEY) data = demoData();
+    if (!data) console.error('Full refresh failed, keeping current data');
   }
   if (data) {
     state.lastFull = Date.now();
