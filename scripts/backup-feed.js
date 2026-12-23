@@ -8,6 +8,9 @@ const { devigPower } = require('./markets');
 const DIVS = {
   E0: 'Premier League', E1: 'Championship', SP1: 'LaLiga', I1: 'Serie A', D1: 'Bundesliga', F1: 'Ligue 1',
   N1: 'Eredivisie', P1: 'Primeira Liga', T1: 'Süper Lig', B1: 'Belgian Pro League', SC0: 'Scottish Premiership',
+  // lower divisions, so midweek rounds still give games
+  E2: 'League One', E3: 'League Two', EC: 'National League', D2: '2. Bundesliga', SP2: 'LaLiga 2', I2: 'Serie B', F2: 'Ligue 2',
+  SC1: 'Scottish Championship', SC2: 'Scottish League One', SC3: 'Scottish League Two', G1: 'Greek Super League',
 };
 
 // CSV line -> fields (handles quoted fields)
