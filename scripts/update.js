@@ -705,7 +705,7 @@ const isOpen = (s) => s.legs.some((l) => !['won', 'lost', 'void'].includes(l.sta
     const freeIds = new Set([...freeSlips, ...premiumSlips].flatMap((x) => x.legs.map((l) => l.fixtureId)));
     const listed = data ? picks : (prevPicks?.picks || []);
     const visible = listed.filter((p) => new Date(p.kickoff).getTime() > Date.now() - 2 * 3600e3 && !freeIds.has(p.fixtureId));
-    const common = { updatedAt: new Date().toISOString(), source, error: null, pickOfTheDay: null, slip, freeSlips };
+    const common = { updatedAt: new Date(state.lastFull || Date.now()).toISOString(), source, error: null, pickOfTheDay: null, slip, freeSlips };
     write(path.join(OUT, 'picks.json'), {
       ...common, premiumSlip, premiumSlips: premiumSlips.map(lockSlip),
       picks: visible.map((p) => ({ fixtureId: p.fixtureId, league: p.league, kickoff: p.kickoff, home: p.home, away: p.away, locked: true })),
