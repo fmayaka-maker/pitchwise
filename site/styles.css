@@ -279,6 +279,11 @@ p a, .note a, .small a, li a{text-decoration:underline;text-underline-offset:2px
 .gold-pick{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line2);border-radius:12px}
 .gold-n{flex:none;width:26px;height:26px;border-radius:50%;background:var(--gold);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px}
 .gold-main{flex:1;min-width:0}
+.gold-pick.started{opacity:.55}
+.gold-n.n-silver{background:var(--silver)}.gold-n.n-bronze{background:var(--bronze)}
+.gold-code.code-silver{border-color:var(--silver-line)}.gold-code.code-bronze{border-color:var(--bronze-line)}
+.gold-tips-promo.tier-silver{border-left-color:var(--silver-line)}.gold-tips-promo.tier-bronze{border-left-color:var(--bronze-line)}
+.gold-tips-promo a.badge{text-decoration:none}
 .gold-odds{font:700 18px var(--display)}
 .gold-h{margin:4px 0 0;font:700 16px var(--display)}
 .gold-codes{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}

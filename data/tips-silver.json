@@ -1,0 +1,21 @@
+{
+  "title": "Tonight's Silver picks",
+  "date": "2026-12-23",
+  "updated": "2026-12-23T05:55:00Z",
+  "expires": "2026-12-23T21:00:00Z",
+  "picks": [
+    { "home": "Kifisias", "away": "Kalamata", "league": "Greek Cup", "kickoff": "2026-12-23T15:00:00Z", "tip": "Draw", "odds": 3.30 },
+    { "home": "AS Kigali", "away": "APR", "league": "Rwanda Premier League", "kickoff": "2026-12-23T16:00:00Z", "tip": "Draw", "odds": 3.50 },
+    { "home": "Olympiacos", "away": "AEK Athens", "league": "Greek Super League", "kickoff": "2026-12-23T18:00:00Z", "tip": "Draw", "odds": 3.50 }
+  ],
+  "oddsNote": "Odds shown are Betika's, checked this morning. Bigger odds mean a lower chance: each draw is roughly a 1 in 4 chance, and all three together come in about 2 times in 100.",
+  "codes": [
+    { "site": "Betika", "code": "VVE7Pa", "totalOdds": 40.42, "note": "Type it exactly, with the small letter." },
+    { "site": "SportyBet", "code": "47F6LX", "totalOdds": 42.84 },
+    { "site": "SportPesa", "code": "SUKQJL", "totalOdds": 10.94, "note": "2 games only: SportPesa doesn't list AS Kigali v APR, so add it elsewhere or play the two." }
+  ],
+  "notes": [
+    "Mozzart: no booking code, since its codes need an account. Add the picks to your slip by hand.",
+    "1xBet: no booking code today."
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "title": "Tonight's Bronze picks",
+  "date": "2026-12-23",
+  "updated": "2026-12-23T05:55:00Z",
+  "expires": "2026-12-23T21:00:00Z",
+  "picks": [
+    { "home": "Fatih Karagumruk", "away": "Rizespor", "league": "Turkish Cup", "kickoff": "2026-12-23T14:00:00Z", "tip": "Draw", "odds": 4.40 },
+    { "home": "RS Berkane", "away": "Wydad Temara", "league": "Moroccan Botola", "kickoff": "2026-12-23T16:00:00Z", "tip": "Draw", "odds": 3.90 },
+    { "home": "Smouha", "away": "Pyramids", "league": "Egyptian Premier League", "kickoff": "2026-12-23T18:00:00Z", "tip": "Draw", "odds": 3.70 }
+  ],
+  "oddsNote": "Odds shown are Betika's, checked this morning. These are long shots: each draw is about a 1 in 4 or 1 in 5 chance, and all three together come in only about 1 time in 100.",
+  "codes": [
+    { "site": "Betika", "code": "HRUvah", "totalOdds": 63.49, "note": "Type it exactly, with the small letters." },
+    { "site": "SportyBet", "code": "47J2UM", "totalOdds": 70.20 },
+    { "site": "SportPesa", "code": "NCBHUT", "totalOdds": 66.91 }
+  ],
+  "notes": [
+    "Mozzart: no booking code, since its codes need an account. Add the picks to your slip by hand.",
+    "1xBet: no booking code today."
+  ]
+}

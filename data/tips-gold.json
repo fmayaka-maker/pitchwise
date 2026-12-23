@@ -1,0 +1,21 @@
+{
+  "title": "Tonight's Gold picks",
+  "date": "2026-12-23",
+  "updated": "2026-12-23T05:55:00Z",
+  "expires": "2026-12-23T21:00:00Z",
+  "picks": [
+    { "home": "OFI Crete", "away": "Asteras Tripolis", "league": "Greek Cup", "kickoff": "2026-12-23T15:00:00Z", "tip": "OFI Crete to win", "odds": 2.02 },
+    { "home": "Al-Ahli", "away": "Al-Nassr", "league": "Saudi Super Cup", "kickoff": "2026-12-23T16:00:00Z", "tip": "Al-Nassr to win", "odds": 2.20 },
+    { "home": "Zamalek", "away": "Tala'ea El Gaish", "league": "Egyptian Premier League", "kickoff": "2026-12-23T18:00:00Z", "tip": "Zamalek to win", "odds": 2.03 }
+  ],
+  "oddsNote": "Odds shown are Betika's, checked this morning. Each pick is a little under an even chance, and all three together come in about 8 times in 100.",
+  "codes": [
+    { "site": "Betika", "code": "ZCvACW", "totalOdds": 9.02, "note": "Type it exactly, with the small letters." },
+    { "site": "SportyBet", "code": "477Z20", "totalOdds": 9.90, "note": "The 0 is a zero." },
+    { "site": "SportPesa", "code": "FXFONO", "totalOdds": 7.98, "note": "The O letters are capital O, not zero." }
+  ],
+  "notes": [
+    "Mozzart: no booking code, since its codes need an account. Add the three picks to your slip by hand.",
+    "1xBet: no booking code today."
+  ]
+}

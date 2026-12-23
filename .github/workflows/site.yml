@@ -77,6 +77,22 @@ jobs:
           else rm -f site/data/premium-gold-tips.json; fi
           if [ -f site/data/premium-gold-tips.json ]; then node -e "JSON.parse(require('fs').readFileSync('site/data/premium-gold-tips.json','utf8'))" && echo "Gold picks file ready" || { echo "::warning::Gold picks are not valid JSON - left out"; rm -f site/data/premium-gold-tips.json; }; fi
 
+      # Each tier's hand-picked set with booking codes: data/tips-<tier>.json (or the TIPS_GOLD/SILVER/BRONZE
+      # secrets if set). Published as premium-tips-<tier>.json, which functions/_middleware.js serves only to that tier and higher.
+      - name: Add tier picks and booking codes
+        env:
+          TIPS_GOLD: ${{ secrets.TIPS_GOLD }}
+          TIPS_SILVER: ${{ secrets.TIPS_SILVER }}
+          TIPS_BRONZE: ${{ secrets.TIPS_BRONZE }}
+        run: |
+          mkdir -p site/data
+          for t in gold silver bronze; do
+            v=$(printenv "TIPS_$(echo $t | tr a-z A-Z)" || true); out="site/data/premium-tips-$t.json"
+            if [ -n "$v" ]; then printf '%s' "$v" > "$out"; elif [ -f "data/tips-$t.json" ]; then cp "data/tips-$t.json" "$out"; else rm -f "$out"; fi
+            [ -f "$out" ] || continue
+            node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" "$out" && echo "$t picks ready" || { echo "::warning::$out is not valid JSON - left out"; rm -f "$out"; }
+          done
+
       # Booking codes. Free slips: data/slip-codes.json (public). Paid tiers: the SLIP_CODES_GOLD/SILVER/BRONZE
       # secrets if set (private), else data/premium-codes-<tier>.json; served only to that tier and higher.
       - name: Add booking codes

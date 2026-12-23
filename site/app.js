@@ -35,14 +35,18 @@
       const user = me ? (await me.json()).user : null;
       // members: their tier's file, then the full premium file (Gold), then the public file
       const files = user && user.premium ? [`data/premium-${user.tier || 'gold'}.json`, ...(user.tier === 'gold' || !user.tier ? ['data/premium.json'] : []), 'data/picks.json'] : ['data/picks.json'];
-      // Gold members also get the day's hand-picked Gold set with booking codes (served only to Gold)
-      const goldTips = user && user.premium && (!user.tier || user.tier === 'gold') ? await dataFile('data/premium-gold-tips.json') : null;
       // booking codes: free slips (public file), plus each paid tier the member has (members-only files)
       const RANKS = { bronze: 1, silver: 2, gold: 3 };
       const myRank = user && user.premium ? RANKS[user.tier || 'gold'] || 0 : 0;
+      // the day's hand-picked set for each tier the member has, with booking codes (members-only files)
+      const tierTips = {};
+      await Promise.all(Object.keys(RANKS).filter((t) => RANKS[t] <= myRank).map(async (t) => {
+        tierTips[t] = (await dataFile(`data/premium-tips-${t}.json`)) || (t === 'gold' ? await dataFile('data/premium-gold-tips.json') : null);
+      }));
+      const goldTips = tierTips.gold || null;
       const codeFiles = ['data/slip-codes.json', ...Object.keys(RANKS).filter((t) => RANKS[t] <= myRank).map((t) => `data/premium-codes-${t}.json`)];
       const slipCodes = (await Promise.all(codeFiles.map((f) => dataFile(f)))).flatMap((c) => (c && Array.isArray(c.slips) ? c.slips : []));
-      for (const f of files) { const d = await dataFile(f); if (d) return json({ ...d, user, goldTips, slipCodes }); }
+      for (const f of files) { const d = await dataFile(f); if (d) return json({ ...d, user, goldTips, tierTips, slipCodes }); }
       return json({ error: 'unavailable' }, 503);
     }
     if (u === '/api/scores') {
@@ -528,40 +532,66 @@ function codesBlock(codes, note) {
       h('button', { class: 'btn gold-copy', 'aria-label': `Copy ${c.site} code ${c.code}`, onclick: () => copyText(c.code, `${c.site} code ${c.code} copied`) }, 'Copy')))),
     note ? h('p', { class: 'small', style: 'margin:0' }, note) : null);
 }
-function goldTipsCard(d) {
-  const g = d.goldTips;
-  const isGold = S.user?.premium && (!S.user.tier || S.user.tier === 'gold');
-  if (!g || !Array.isArray(g.picks)) {
-    if (isGold) return null;
-    return h('a', { class: 'panel gold-tips-promo', href: '#premium', onclick: () => { S.tier = 'gold'; S.plan = 'gold-' + (S.period || 'month'); } },
-      h('div', {}, h('span', { class: 'badge tier gold' }, 'GOLD'),
-        h('b', { style: 'display:block;margin-top:8px' }, 'Gold picks with booking codes'),
-        h('div', { class: 'small' }, 'Hand-picked games with ready-made booking codes for Betika, SportyBet and SportPesa, so you can load the whole slip in one step.')),
-      h('span', { class: 'gold-lock', 'aria-hidden': 'true' }, icon('lock')));
-  }
-  if (g.expires && new Date(g.expires) < new Date()) return null;
-  const n = g.picks.length;
-  return h('section', { class: 'slip premium tier-gold gold-tips', 'aria-label': 'Gold picks with booking codes' },
+const TIER_ORDER = ['gold', 'silver', 'bronze'];
+const TIER_RANK = { bronze: 1, silver: 2, gold: 3 };
+const tierLabel = (t) => t[0].toUpperCase() + t.slice(1);
+// kickoff in the viewer's time, plus Nairobi time when the viewer is elsewhere
+function kickoffText(iso) {
+  const base = when(iso);
+  if (TZ === 'Africa/Nairobi' || new Date(iso) < new Date()) return base;
+  const nbo = new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Africa/Nairobi' });
+  return `${base} (${nbo} Nairobi)`;
+}
+const tipsLive = (g) => g && Array.isArray(g.picks) && g.picks.length && !(g.expires && new Date(g.expires) < new Date());
+function tierTipsCard(t, g) {
+  const n = g.picks.length, now = new Date();
+  const started = g.picks.filter((p) => new Date(p.kickoff) <= now).length;
+  return h('section', { class: `slip premium tier-${t} gold-tips`, 'aria-label': `${tierLabel(t)} picks with booking codes` },
     h('div', { class: 'row' },
-      h('div', {}, h('span', { class: 'badge tier gold' }, `GOLD · ${n} PICKS · BOOKING CODES`),
-        h('h2', { style: 'margin:8px 0 0' }, g.title || 'Gold picks'),
-        g.date ? h('div', { class: 'small' }, fmtDay(g.date + 'T12:00:00+03:00')) : null)),
-    h('div', { class: 'gold-picks' }, g.picks.map((p, i) => h('div', { class: 'gold-pick' },
-      h('span', { class: 'gold-n' }, String(i + 1)),
-      h('div', { class: 'gold-main' },
-        h('b', {}, p.tip),
-        h('div', { class: 'small' }, `${p.home} v ${p.away}`, p.league ? ` · ${p.league}` : ''),
-        h('div', { class: 'small' }, when(p.kickoff))),
-      p.odds ? h('div', { class: 'gold-odds' }, odds(p.odds)) : null))),
+      h('div', {}, h('span', { class: 'badge tier ' + t }, `${t.toUpperCase()} · ${n} PICKS · BOOKING CODES`),
+        h('h2', { style: 'margin:8px 0 0' }, g.title || `${tierLabel(t)} picks`),
+        h('div', { class: 'small' }, [g.date ? fmtDay(g.date + 'T12:00:00+03:00') : null, g.updated ? `updated ${fmtDT(g.updated)}` : null].filter(Boolean).join(' · ')))),
+    h('div', { class: 'gold-picks' }, g.picks.map((p, i) => {
+      const on = new Date(p.kickoff) <= now;
+      return h('div', { class: 'gold-pick' + (on ? ' started' : '') },
+        h('span', { class: 'gold-n n-' + t }, String(i + 1)),
+        h('div', { class: 'gold-main' },
+          h('b', {}, p.tip),
+          h('div', { class: 'small' }, `${p.home} v ${p.away}`, p.league ? ` · ${p.league}` : ''),
+          h('div', { class: 'small' }, on ? 'Started — this pick can no longer be added' : kickoffText(p.kickoff))),
+        p.odds ? h('div', { class: 'gold-odds' }, odds(p.odds)) : null);
+    })),
+    started && started < n ? h('p', { class: 'small', style: 'margin:0' }, `${started} of ${n} games have started, so a code may now load only the games still to play.`) : null,
+    started === n ? h('p', { class: 'small', style: 'margin:0' }, 'All these games have started. The next set is posted each morning, Nairobi time.') : null,
     g.oddsNote ? h('p', { class: 'small', style: 'margin:0' }, g.oddsNote) : null,
-    h('h3', { class: 'gold-h' }, 'Booking codes'),
-    h('div', { class: 'gold-codes' }, (g.codes || []).map((c) => h('div', { class: 'gold-code' },
+    started < n && (g.codes || []).length ? h('h3', { class: 'gold-h' }, 'Booking codes') : null,
+    started < n ? h('div', { class: 'gold-codes' }, (g.codes || []).map((c) => h('div', { class: 'gold-code code-' + t },
       h('div', {}, h('div', { class: 'small' }, c.site), h('code', { class: 'code-text' }, c.code),
         c.totalOdds ? h('div', { class: 'small' }, `Total odds ${odds(c.totalOdds)}`) : null,
         c.note ? h('div', { class: 'small' }, c.note) : null),
-      h('button', { class: 'btn btn-gold gold-copy', 'aria-label': `Copy ${c.site} code ${c.code}`, onclick: () => copyText(c.code, `${c.site} code ${c.code} copied`) }, 'Copy')))),
-    ...(g.notes || []).map((t) => h('p', { class: 'small', style: 'margin:0' }, t)),
-    h('p', { class: 'small', style: 'margin:0' }, g.footer || 'Codes load the picks into a betslip on that site; check every price there before you stake. 18+ only, and never stake more than you can afford to lose.'));
+      h('button', { class: 'btn btn-' + t + ' gold-copy', 'aria-label': `Copy ${c.site} code ${c.code}`, onclick: () => copyText(c.code, `${c.site} code ${c.code} copied`) }, 'Copy')))) : null,
+    ...(g.notes || []).map((x) => h('p', { class: 'small', style: 'margin:0' }, x)),
+    h('p', { class: 'small', style: 'margin:0' }, g.footer || 'Codes load the picks into a betslip on that site; check every price there before you stake. Higher odds mean a lower chance of winning. 18+ only, and never stake more than you can afford to lose.'));
+}
+function tierTipsCards(d) {
+  const tips = d.tierTips || (d.goldTips ? { gold: d.goldTips } : {});
+  const my = S.user?.premium ? TIER_RANK[S.user.tier || 'gold'] || 0 : 0;
+  const out = [], locked = [];
+  for (const t of TIER_ORDER) {
+    if (TIER_RANK[t] > my) { locked.push(t); continue; }
+    const g = tips[t];
+    if (tipsLive(g)) out.push(tierTipsCard(t, g));
+    else if (TIER_RANK[t] === my) out.push(h('div', { class: `panel gold-tips-promo tier-${t}` },
+      h('div', {}, h('span', { class: 'badge tier ' + t }, t.toUpperCase()),
+        h('b', { style: 'display:block;margin-top:8px' }, `The next ${tierLabel(t)} picks are on the way`),
+        h('div', { class: 'small' }, 'A new set with booking codes is posted every morning, Nairobi time. Please check back soon.'))));
+  }
+  if (locked.length) out.push(h('div', { class: 'panel gold-tips-promo' },
+    h('div', {}, h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' }, locked.map((t) => h('a', { class: 'badge tier ' + t, href: '#premium', onclick: () => { S.tier = t; S.plan = t + '-' + (S.period || 'month'); } }, t.toUpperCase()))),
+      h('b', { style: 'display:block;margin-top:8px' }, `${locked.map(tierLabel).join(', ')} picks with booking codes`),
+      h('div', { class: 'small' }, 'A fresh hand-picked set every day, with ready-made codes for Betika, SportyBet and SportPesa. Gold has the best chance per pick; Bronze pays the most and comes in least often.')),
+    h('a', { class: 'gold-lock', href: '#premium', 'aria-label': 'See Premium plans', onclick: () => { S.tier = locked[0]; S.plan = locked[0] + '-' + (S.period || 'month'); } }, icon('lock'))));
+  return out;
 }
 
 function renderPicks() {
@@ -572,9 +602,9 @@ function renderPicks() {
     ['All', ...new Set((d.picks || []).map((p) => p.league))].map((l) => h('button', { class: 'chip', role: 'tab', 'aria-selected': String(l === S.league), onclick: () => { S.league = l; renderPicks(); } }, l)));
   const lockedCount = d.picks.filter((p) => p.locked).length;
   const main = h('div', { class: 'stack' },
-    h('div', {}, h('div', { class: 'eyebrow' }, h('span', { class: 'dot-live' }), d.source === 'demo' ? 'Real fixtures · saved snapshot' : 'Live fixtures · updated automatically'),
+    h('div', {}, h('div', { class: 'eyebrow' }, h('span', { class: 'dot-live' }), d.source === 'demo' ? 'Real fixtures · saved snapshot' : d.updatedAt && Date.now() - new Date(d.updatedAt) > 6 * 36e5 ? `Games list last updated ${fmtDT(d.updatedAt)}` : 'Live fixtures · updated automatically'),
       h('h1', {}, 'Free picks every day')),
-    goldTipsCard(d),
+    ...tierTipsCards(d),
     h('a', { class: 'panel jp-promo', href: '#jackpot' }, h('div', {}, h('b', {}, 'SportPesa Jackpot predictions'), h('div', { class: 'small' }, 'All jackpot games analysed — single picks or with doubles')), h('span', { 'aria-hidden': 'true' }, '›')),
     ...[...new Set([...(d.freeSlips || []), ...(d.premiumSlips || [])].map((x) => x.date))].sort().map((day) => h('div', { class: 'stack', style: 'gap:10px' },
       h('h2', { class: 'slip-day' }, dayTitle(day)),
